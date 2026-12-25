@@ -23,3 +23,11 @@ export {
 export { evidenceRecord, sameWorkspaceEvidenceKey } from "./schema/evidence";
 export { businessContact, businessEntity } from "./schema/company";
 export { timestamptz, textArray } from "./schema/common";
+export {
+  assertTenantScope,
+  TENANT_ROLE,
+  TenantScopeError,
+  withTenantSession,
+  type TenantScope,
+  type TenantSession,
+} from "./session";

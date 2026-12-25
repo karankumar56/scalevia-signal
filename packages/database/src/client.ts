@@ -41,11 +41,28 @@ export const createDatabase = (env?: Readonly<Record<string, string | undefined>
  * nothing — observed during this setup. A deployment that believed it had migrated would fail later,
  * on a user-facing query, instead of here.
  */
+/**
+ * Advisory lock key. Any two processes migrating the same database serialize on it — a test run and a
+ * deployment hitting the same project at once otherwise interleave `CREATE TABLE` and one of them fails
+ * with a duplicate-object error that looks like a broken migration.
+ */
+const MIGRATION_LOCK_KEY = 72_650_716;
+
 export const applyMigrations = async (
   handle: Database,
   expectedTables: readonly string[] = ["organization", "workspace", "evidence_record"],
 ): Promise<void> => {
-  await migrate(handle.db, { migrationsFolder });
+  const lock = await handle.pool.connect();
+  try {
+    await lock.query("select pg_advisory_lock($1)", [MIGRATION_LOCK_KEY]);
+    await migrate(handle.db, { migrationsFolder });
+  } finally {
+    try {
+      await lock.query("select pg_advisory_unlock($1)", [MIGRATION_LOCK_KEY]);
+    } finally {
+      lock.release();
+    }
+  }
   const client = await handle.pool.connect();
   try {
     const { rows } = await client.query(

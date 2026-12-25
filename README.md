@@ -35,11 +35,12 @@ Phase 1 — working foundation. The database now exists and the first migrations
 | Database connection + TLS trust for Supabase | Built — verified against the live server |
 | Migrations 0000 (tenancy, audit, evidence spine, first fact tables) | Applied to Supabase, Postgres 17.12 |
 | Migration 0001 (row-level security, restricted roles) | Applied — 11 policies, cross-tenant tests pass |
-| Automated tests | 392 passing across 26 files; `tsc --noEmit` clean |
+| Tenant session layer (`withTenantSession`) | Built — commit, rollback and claim-carryover verified live |
+| Automated tests | 404 passing across 27 files; `tsc --noEmit` clean |
 | Web app, API, desktop app, workers | Not started |
 | Live provider connectors | Not started — Brave key verified working, connector not written |
 
-Verification status: the connector layer is exercised by unit and local-socket tests only — no real provider has been crawled, so do not read the green suite as proof that research works. The database layer is different: `packages/database/src/tenant-isolation.test.ts` runs against the live Supabase project and asserts the real rejections (a confirmed fact with no evidence row, evidence borrowed from another workspace, a scoped session reading another tenant's rows, an audit-row rewrite). Those are PostgreSQL behaviour, not mocks.
+Verification status: the connector layer is exercised by unit and local-socket tests only — no real provider has been crawled, so do not read the green suite as proof that research works. The database layer is different: `tenant-isolation.test.ts` and `session.test.ts` run against the live Supabase project and assert the real rejections (a confirmed fact with no evidence row, evidence borrowed from another workspace, a scoped session reading another tenant's rows, an audit-row rewrite) plus the session layer's own contract (a commit that persists, a throw that rolls back, and no tenant claim left on a connection the pool hands to the next caller). Those are PostgreSQL behaviour, not mocks.
 
 ## Environment blockers on the development machine
 

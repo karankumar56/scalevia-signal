@@ -1,50 +1,15 @@
-import fs from "node:fs";
-import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as pg from "pg";
 import { applyMigrations, closeDatabase, createDatabase, type Database } from "./client";
-
-/**
- * Isolation and evidence-spine tests against the real database.
- *
- * These run only when DATABASE_URL is present, because nothing here is substitutable by a mock:
- * row-level security is a PostgreSQL feature and the "a confirmed fact needs evidence" guarantee is
- * a CHECK constraint. A unit test could assert that the SQL *string* contains the constraint, which
- * proves nothing about whether the database rejects a bad row. Without a database the suite skips
- * and says so instead of reporting a pass.
- */
-const loadEnvFile = (): void => {
-  let dir = import.meta.dirname;
-  for (let depth = 0; depth < 5; depth += 1) {
-    const candidate = path.join(dir, ".env");
-    if (fs.existsSync(candidate)) {
-      for (const line of fs.readFileSync(candidate, "utf8").split(/\r?\n/)) {
-        const match = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line.trim());
-        const key = match?.[1];
-        const value = match?.[2];
-        if (key !== undefined && value !== undefined && process.env[key] === undefined) {
-          process.env[key] = value;
-        }
-      }
-      return;
-    }
-    dir = path.dirname(dir);
-  }
-};
+import { databaseConfigured, loadEnvFile, warnWithoutDatabase } from "./test-support";
 
 loadEnvFile();
-const connectionString = process.env.DATABASE_URL ?? "";
-const enabled = connectionString.trim().length > 0;
-
-// A skipped suite must not read as a passed one. Reported on every run without a database so the
-// output states which guarantees went unverified.
-if (!enabled) {
-  console.warn(
-    "[tenant-isolation] DATABASE_URL is unset: cross-tenant isolation and the evidence-spine " +
-      "constraints are NOT verified by this run.",
-  );
-}
+const enabled = databaseConfigured();
+warnWithoutDatabase(
+  "tenant-isolation",
+  "cross-tenant isolation and the evidence-spine constraints",
+);
 
 type Tenants = {
   orgA: string;
