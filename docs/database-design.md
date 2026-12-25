@@ -1,6 +1,18 @@
 # Database design
 
-Target: **PostgreSQL** with `pgvector`, and `PostGIS` added only when the first radius/service-area filter ships. Not installed on this machine — no migrations have been generated or run yet.
+Target: **PostgreSQL 17 on Supabase** (`ap-south-1`, Mumbai), with `pgvector` enabled. `PostGIS` is added only when the first radius/service-area filter ships. Verified 2026-12-25: `vector` appears in `pg_extension`, and both the direct and session-pooler hosts are reachable from the development machine on port 5432.
+
+**ORM: Drizzle** (`drizzle-orm` + `drizzle-kit`), with `pg` as the driver, living in `packages/database`. Chosen over Prisma deliberately, because of constraints specific to this project:
+
+- Prisma ships platform-specific query-engine binaries. Drizzle is pure JavaScript, so an open-source user on an unusual platform, an offline CI runner, and this 8 GB development machine all install the same way.
+- `vector` is a first-class column type in `drizzle-orm/pg-core`; with Prisma it needs a plugin or raw SQL.
+- `drizzle-kit` emits plain `.sql` migration files. Self-hosters and the agency can read and apply them without our tooling, which matters while the product still needs to run against a vanilla Postgres.
+
+The API connects as Supabase's privileged database role, which owns the tables and is therefore **not subject to row-level security**. Application-side tenant scoping stays the primary enforcement. Migration `0001_row_level_security.sql` adds a restricted `scalevia_app` role that *is* subject to eleven policies keyed on per-transaction `app.organization_id` / `app.workspace_id` claims, plus a `scalevia_admin` role for retention work — because enabling policies without a role that obeys them produces tests that pass while protecting nothing. `packages/database/src/tenant-isolation.test.ts` assumes that role against the live database and proves a scoped session cannot read, write, or count another tenant's rows, and sees nothing at all when it forgets to declare its workspace.
+
+The same migration makes `audit_event` append-only with a trigger as well as revoked privileges, so the owning role cannot rewrite history either; deletion requires both `app.audit_mutation = on` and membership of `scalevia_admin`, which is the path account erasure will use later.
+
+Both tenant columns are a real composite foreign key into `workspace (organization_id, id)`, so a row cannot be filed under a workspace belonging to another organization. Evidence references work the same way: `business_entity` and `business_contact` cite `evidence_record (workspace_id, id)`, which makes another tenant's evidence id a foreign-key violation instead of a plausible-looking trace.
 
 ## Tenancy model
 
@@ -57,8 +69,11 @@ No name-only merges. A match requires domain equality, or registration identifie
 - Append-only where the audit trail matters (`usage_event`, `audit_event`, `field_history`, `feedback_event`).
 - Retention: `evidence_record.expires_at` and `storage_permitted` come from `source_policy`, so a provider's terms drive deletion instead of a manual cleanup job.
 
-## Open items before migration 001
+## Open items
 
-- Where the database runs (no Docker/Postgres locally).
-- Whether RLS is enabled at Phase 1 or after the authorisation layer is tested — the plan is to add it in Phase 1 with the first real query path.
-- Naming decision for the pilot scoring preset (see [development-roadmap.md](file:///E:/ScaleVia/scalevia-signal/docs/development-roadmap.md)).
+- ~~Where the database runs~~ — resolved: Supabase, Mumbai, pgvector enabled, PostgreSQL 17.12.
+- ~~Pilot scoring preset naming~~ — resolved: ScaleVia AI owns the product, no third-party name ships anywhere.
+- ~~RLS timing~~ — resolved with migration 0001, landed together with the restricted role that makes it testable.
+- **Identity provider** — still open. `app_user` is written against an opaque `identity_subject` with no password column, so a managed IdP, Supabase Auth or self-hosted OIDC can all be adopted without re-shaping the table.
+- **Backups** — the free plan takes none. Acceptable while the database holds only test rows, unacceptable before the agency stores real prospects.
+- **Not yet modelled** — campaigns, jobs, leads, CRM pipelines, scoring rows and intelligence memory. The tables that exist are the tenancy, audit and evidence layers plus the first two fact tables.

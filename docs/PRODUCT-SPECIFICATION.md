@@ -3,7 +3,7 @@
 ## FINAL MASTER PRODUCT, ARCHITECTURE AND DEVELOPMENT SPECIFICATION
 
 **Product:** ScaleVia Signal
-**Company:** 
+**Company:** ScaleVia AI
 **Category:** Global AI Business Intelligence, Prospect Research and Client Acquisition Software
 **Tagline:** Intelligence That Finds Opportunity.
 **Primary objective:** Build a world-class, research-first software platform that helps any business, agency, freelancer or sales team discover relevant potential customers, investigate those businesses, find reliable business contact information, qualify opportunities and manage the entire business-development process.
@@ -858,9 +858,9 @@ The customer can set thresholds and weights.
 
 Provide a transparent explanation of every score.
 
-## SFS default scoring preset
+## ScaleVia default scoring preset
 
-Include the following optional scoring model for the SFS Innovations workspace:
+Include the following optional scoring model for the ScaleVia AI default workspace:
 
 - Marketing affordability indicators: 0–3.
 - Visible marketing gap: 0–3.
@@ -1159,7 +1159,7 @@ Include a suppression mechanism and ensure opted-out contacts are not reintroduc
 
 Support customizable follow-up workflows.
 
-Include the SFS default follow-up sequence as a configurable preset:
+Include the ScaleVia default follow-up sequence as a configurable preset:
 
 - Day 1.
 - Day 4–5.
@@ -1190,7 +1190,7 @@ The experience must be:
 
 Product name: ScaleVia Signal.
 
-Company identity: By SFS Innovations.
+Company identity: By ScaleVia AI.
 
 Use a distinctive charcoal/near-black, burnt-orange and warm-amber accent system, supported by clear white and neutral backgrounds.
 

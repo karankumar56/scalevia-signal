@@ -1,27 +1,42 @@
 # Development roadmap
 
-Phase numbering follows specification §21. **Current position: Phase 0.**
+Phase numbering follows specification §21. **Current position: Phase 1, database layer applied and tested against the live project.**
 
-## Decisions the product owner still owes
+## Owner decisions
 
-1. **SFS Innovations naming.** The specification names it at [docs/PRODUCT-SPECIFICATION.md](file:///E:/ScaleVia/scalevia-signal/docs/PRODUCT-SPECIFICATION.md) lines 861, 863, 1162 and 1193, and leaves `**Company:**` blank at line 6. ScaleVia AI is recorded as the company. Two options: rename all four to ScaleVia, or keep "SFS Innovations" as the named pilot tenant for the 10-point scoring preset and the Day 1 / Day 4–5 / Day 9–10 / Day 15 follow-up preset. This ships in UI-visible preset labels, so it needs an explicit answer before Phase 2.
-2. **Where Postgres and Redis run.** No Docker or Postgres on this machine.
-3. **Search API credentials.** Phase 2 is not honest without at least one real search provider key.
-4. **Billing provider and jurisdiction** for ScaleVia AI.
-5. **Identity provider** — managed service vs self-hosted OIDC.
+Recorded 2026-12-25.
 
-## Phase 0 — plan and scaffold · done today
+1. **Branding — resolved.** ScaleVia AI owns the product and the earlier third-party company name is not part of this project. The four specification references were renamed and the `**Company:**` field filled; no vendor name may appear in code, docs, UI labels, presets or exports. Enforced by an assertion in [packages/scoring/src/presets/marketing-gap-10.test.ts](file:///E:/ScaleVia/scalevia-signal/packages/scoring/src/presets/marketing-gap-10.test.ts).
+2. **Deployment shape — resolved in direction.** Production data lives in the cloud, not on the development machine. The product is intended for open-source release with hosted subscriptions later, and the owner's agency will run it as a second tenant. Consequences carried into the design: no single-machine assumptions, no provider or host baked into the application code, and every tenant boundary (`organization_id` + `workspace_id`) must hold for self-hosted deployments too.
+3. **Docker — deferred, not needed for development.** The owner asked for it, then inspection showed the machine is not admin-privileged, has 7.9 GB RAM and no active hypervisor, so installing Docker Desktop would need elevation, a Windows feature enablement and a reboot to put a multi-GB VM on hardware that also runs the API, web app and a browser. Since the databases are moving to Supabase, nothing in the current phases requires it. Docker returns as a `docker-compose.yml` for self-hosting the open-source release, verified on a cheap cloud VM rather than this laptop.
+
+4. **Data layer — resolved.** Supabase chosen as managed PostgreSQL. `pgvector` and `PostGIS` are enabled there, which is what the database design assumes. The application keeps to a standard connection string and the session pooler, so a self-hosted or rival Postgres remains a working target for open-source users.
+5. **Search provider — resolved in choice, awaiting credentials.** Brave Search API selected and its terms verified (see [integrations.md](file:///E:/ScaleVia/scalevia-signal/docs/integrations.md)). The key has not been issued yet, so Phase 2 remains blocked.
+
+## Still owed by the owner
+
+1. ~~Brave API key~~ — issued and verified against the live index (five real Karachi businesses, 1.7 s).
+2. ~~Supabase project connection string~~ — in `.env`, both hosts verified with real TLS. The Supabase root CA was downloaded, compared to the fingerprint the server presents, and committed to the repository.
+3. **Identity provider** — Supabase Auth is the convenient answer now that Supabase is chosen, but it couples the product to the platform and complicates self-hosting. Deferred by the owner; must be settled before the Phase 1 auth build.
+4. **Backups** — the free plan takes none. Needed before the agency stores real prospects, not before.
+5. **Billing provider.** Must actually pay out to Pakistan; decision needed before Phase 5, not before.
+
+## Phase 0 — plan and scaffold · done 2026-12-25
 
 - Inspected the environment (Node 26.15.1, npm 11.21.3, git 2.56.1; no Docker/Postgres/Rust).
 - Monorepo workspace tree on `E:\ScaleVia\scalevia-signal`, npm cache pinned off C:.
-- Product specification copied verbatim; architecture, database, research-engine, security, integrations and deployment docs written.
-- No code, no migrations.
+- Product specification copied in; architecture, database, research-engine, security, integrations and deployment docs written.
+- No code, no migrations at commit time.
 
 ## Phase 1 — working foundation
 
-Blocking prerequisite: a reachable PostgreSQL and Redis.
+Blocking prerequisite: a reachable PostgreSQL (**met** — Supabase, migrations applied) and Redis (not yet needed; the queue is deferred with the API).
 
-Build: workspace packages with real code, shared Zod schemas, NestJS API with health/config/error envelope, auth via the chosen identity provider (signup, login, email verification, MFA, sessions, revocation, password reset), organizations/workspaces/memberships/roles, migrations for the identity and context tables, the design system with light/dark themes, Next.js app shell with the 13 navigation areas, and a Tauri 2 desktop shell with OS credential storage and notification plumbing.
+Built so far: shared value/money/result primitives, Zod contracts, domain transitions, explainable scoring, source governance policy, and the research connector safety layer (SSRF defence, DNS pinning, robots enforcement, extraction, budget accounting).
+
+Database, added 2026-12-25: `packages/database` with Drizzle schema for organizations, workspaces, users, memberships, invitations, audit events, the evidence spine and the first two fact tables. Two migrations applied to the live project — `0000_tenancy_and_evidence`, then `0001_row_level_security` with a restricted role and eleven policies. Isolation, the evidence-without-claim rejections and audit immutability are verified against the real server, not mocked. 392 tests pass across 26 files.
+
+Remaining: NestJS API with health/config/error envelope, auth via the chosen identity provider (signup, login, email verification, MFA, sessions, revocation, password reset), the repository layer that sets the per-transaction tenant claims, migrations for campaigns, jobs, leads and CRM, the design system with light/dark themes, Next.js app shell with the 13 navigation areas, and a Tauri 2 desktop shell with OS credential storage and notification plumbing.
 
 Acceptance: register, verify email, sign in on web and desktop, create a workspace, see the same records in both, and every private route rejected server-side without a session. **Tests, not screenshots.**
 

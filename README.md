@@ -9,6 +9,12 @@ Global AI business intelligence, prospect research and client acquisition softwa
 
 The authoritative product specification is [docs/PRODUCT-SPECIFICATION.md](file:///E:/ScaleVia/scalevia-signal/docs/PRODUCT-SPECIFICATION.md). It supersedes earlier drafts and product names.
 
+## License
+
+AGPL-3.0-only, see [LICENSE](file:///E:/ScaleVia/scalevia-signal/LICENSE). Copyright Karan Kumar / ScaleVia AI, 2026.
+
+Chosen so the project can be genuinely open source without a hosted clone staying closed: anyone may run, study and modify it, and anyone offering a modified version over a network must make that version's source available to the people using it. The agency's own deployment is unaffected — using an unmodified copy, or a modified one internally, imposes no release obligation.
+
 ## What this product must actually do
 
 A user describes what they sell, defines an ideal customer profile and a target market, and the system returns **real businesses** that fit — with the official website, available business email and phone, the evidence behind every claim, a contact-reliability status and a recommended next action.
@@ -17,15 +23,23 @@ If 100 prospects are requested and only 63 qualify, the product returns 63 and e
 
 ## Current status
 
-Phase 0 — engineering plan and repository scaffold. **No application code exists yet.**
+Phase 1 — working foundation. The database now exists and the first migrations are applied to it; the API, web app and desktop shell are not started.
 
 | Area | State |
 | --- | --- |
-| Monorepo scaffold | Created (npm workspaces, TypeScript base config) |
+| Monorepo scaffold | Created (npm workspaces, TypeScript strict config) |
 | Architecture / database / security / roadmap docs | Written |
+| Shared primitives, Zod contracts, domain transitions | Built — tested |
+| Explainable scoring, source governance policy | Built — tested |
+| Research connector safety layer (SSRF, DNS pinning, robots, extraction, budget) | Built — tested |
+| Database connection + TLS trust for Supabase | Built — verified against the live server |
+| Migrations 0000 (tenancy, audit, evidence spine, first fact tables) | Applied to Supabase, Postgres 17.12 |
+| Migration 0001 (row-level security, restricted roles) | Applied — 11 policies, cross-tenant tests pass |
+| Automated tests | 392 passing across 26 files; `tsc --noEmit` clean |
 | Web app, API, desktop app, workers | Not started |
-| Research connectors | Not started |
-| Database migrations | Not started |
+| Live provider connectors | Not started — Brave key verified working, connector not written |
+
+Verification status: the connector layer is exercised by unit and local-socket tests only — no real provider has been crawled, so do not read the green suite as proof that research works. The database layer is different: `packages/database/src/tenant-isolation.test.ts` runs against the live Supabase project and asserts the real rejections (a confirmed fact with no evidence row, evidence borrowed from another workspace, a scoped session reading another tenant's rows, an audit-row rewrite). Those are PostgreSQL behaviour, not mocks.
 
 ## Environment blockers on the development machine
 
@@ -34,11 +48,12 @@ Verified 2026-12-25:
 | Tool | Status | Blocks |
 | --- | --- | --- |
 | Node v26.15.1, npm 11.21.3, git 2.56.1 | Present | — |
-| Docker | **Not installed** | Local PostgreSQL, Redis, pgvector, PostGIS |
-| PostgreSQL | **Not installed** | API persistence, migrations, research tests |
+| Docker | **Not installed** | Nothing currently. Database hosting moved to Supabase; the self-host compose file comes with packaging. |
+| PostgreSQL | **Not installed locally** | Nothing. Supabase hosts the database and both migrations are applied there. |
+| Redis | **Not installed** | Needs a hosted instance, or a Postgres-backed queue. |
 | Rust (rustc) | **Not installed** | Tauri 2 desktop client |
 
-Nothing is silently skipped. The API is designed for PostgreSQL as the single source of truth; a hosted Postgres (Neon/Supabase) or a local install unblocks it. See [docs/deployment.md](file:///E:/ScaleVia/scalevia-signal/docs/deployment.md).
+Nothing is silently skipped. Production data runs on managed cloud PostgreSQL rather than this machine, and the development machine is deliberately not the deployment target. See [docs/deployment.md](file:///E:/ScaleVia/scalevia-signal/docs/deployment.md).
 
 ## Repository layout
 
@@ -61,9 +76,15 @@ docs/
 
 Storage rule: this project, its `node_modules`, npm cache and build output stay on **E:** (`E:\ScaleVia\`). C: is low on space; the npm cache is pinned to `E:/ScaleVia/.npm-cache` in [.npmrc](file:///E:/ScaleVia/scalevia-signal/.npmrc).
 
-## Open decision for the product owner
+## Owner decisions
 
-The specification still names **SFS Innovations** in four places and leaves the Company field blank. ScaleVia AI is recorded as the company in this README, but the specification text has not been edited — renaming those preset sections versus keeping SFS as a named pilot tenant changes shipped scoring-preset labels, so it needs an explicit answer. Details in [docs/development-roadmap.md](file:///E:/ScaleVia/scalevia-signal/docs/development-roadmap.md).
+**Resolved 2026-12-25 — branding.** The product belongs to ScaleVia AI. The earlier third-party company name is not part of this project and must not appear in code, documentation, UI labels, presets or exports; the four references in the specification were renamed and the Company field filled. A test asserts no vendor name leaks into a serialized scoring preset.
+
+**Direction set — deployment.** Intended as an open-source release with hosted subscriptions later, and the owner's agency will operate it as a second tenant. The application therefore treats database host, model provider and search provider as configuration, never as fixed assumptions, and keeps tenant isolation independent of the deployment target so self-hosted installs stay correct.
+
+**Resolved 2026-12-25 — database.** Supabase (Mumbai, `ap-south-1`) hosts PostgreSQL 17.12 with `pgvector` loaded. Connection strings live in `.env`, and the self-signed Supabase root CA is bundled at [config/certificates/supabase-root-2021-ca.pem](file:///E:/ScaleVia/scalevia-signal/config/certificates/supabase-root-2021-ca.pem) after being compared against the fingerprint the server presents, so TLS verifies instead of being switched off. [tooling/verify-database.mjs](file:///E:/ScaleVia/scalevia-signal/tooling/verify-database.mjs) re-checks both hosts on demand.
+
+**Still owed:** identity provider choice (blocks the Phase 1 auth build), backups before the agency stores real prospects (the free plan takes none), and a billing provider that can pay out to Pakistan (blocks Phase 5 only). Brave credentials are issued and verified against the live index. Current list in [docs/development-roadmap.md](file:///E:/ScaleVia/scalevia-signal/docs/development-roadmap.md).
 
 ## Development rules carried from the specification
 

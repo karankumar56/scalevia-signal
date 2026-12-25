@@ -1,0 +1,17 @@
+{
+  "name": "@scalevia/research-connectors",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@scalevia/data-validation": "*",
+    "@scalevia/schemas": "*",
+    "@scalevia/shared": "*",
+    "@scalevia/source-policies": "*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  }
+}

@@ -8,12 +8,32 @@ Provider capabilities, pricing, storage rights and attribution terms change. Eac
 
 | Provider | Status | Notes to verify |
 | --- | --- | --- |
-| Brave Search API | `not_yet_integrated` | First target for Phase 2 — the spec asks for at least one real independent search provider. Check quota, commercial use, result caching rights. |
+| Brave Search API | `not_yet_integrated` · chosen by owner 2026-12-25 | First target for Phase 2. Verified from brave.com/search/api the same day: Search plan **$5 per 1,000 requests** with **$5 of free credits monthly**, prepaid credits rather than a subscription, capacity **50 queries per second**, authenticated with `X-Subscription-Token` against `https://api.search.brave.com/res/v1/web/search`. A payment card is required even to use only the free credits. |
 | Second independent search API | `not_yet_integrated` | Required so the engine is never single-provider dependent. Candidate set to be chosen on coverage + licensing, not familiarity. |
 | Local business discovery API | `not_yet_integrated` | Coverage varies sharply by country; declare per-country coverage honestly. |
 | News / specialised search | `not_yet_integrated` | Useful for growth signals; check republication rights on excerpts. |
 
 Fallback between providers is allowed, but a failed paid query must not be silently re-run on another paid provider without budget accounting.
+
+### Brave storage rights — a design constraint, not paperwork
+
+Brave's own FAQ states that storing API results "in part or whole" requires a plan that
+explicitly grants storage rights, and that those permissions sit outside the general terms.
+This product's evidence spine stores URLs and verbatim excerpts for every asserted fact, so
+the connector cannot simply persist Brave's payload on the base plan.
+
+Handling, encoded as source policy rather than a comment:
+
+- Brave is governed as `collect: allow`, `store: deny` by default. Its results are used to
+  discover candidate websites, then our own fetcher visits those pages and the evidence rows
+  cite the pages we retrieved — not Brave's response body.
+- Where a campaign genuinely needs persisted provider data, the policy flips only if the
+  account's plan grants storage rights, and the connector reports that it does not
+  independently of the policy.
+- Enterprise terms are the route to storage rights at volume; the owner decides at that point.
+
+This keeps the honest-reporting rule intact: the UI must not claim we hold evidence we were
+not permitted to keep.
 
 ## Crawling and extraction
 

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "ScaleVia Signal - AI business intelligence, prospect research and client acquisition platform. Developed by Karan Kumar, ScaleVia AI.",
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-only",
   "engines": {
     "node": ">=22.0.0"
   },
@@ -13,12 +13,20 @@
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "lint": "npm run lint --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present",
+    "typecheck": "tsc -p tsconfig.check.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:generate": "npm run db:generate --workspace @scalevia/database",
+    "db:migrate": "npm run db:migrate --workspace @scalevia/database",
+    "db:studio": "npm run db:studio --workspace @scalevia/database",
+    "verify:db": "node tooling/verify-database.mjs",
+    "verify:brave": "node tooling/verify-brave.mjs",
     "clean": "node tooling/clean.mjs"
   },
   "devDependencies": {
-    "typescript": "5.9.2"
+    "@types/node": "24.10.1",
+    "typescript": "5.9.2",
+    "vitest": "3.2.4",
+    "zod": "4.1.12"
   }
 }
