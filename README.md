@@ -5,6 +5,7 @@ Global AI business intelligence, prospect research and client acquisition softwa
 **Tagline:** Intelligence That Finds Opportunity.
 **Company:** ScaleVia AI
 **Developer:** Karan Kumar
+**Repository:** https://github.com/karankumar56/scalevia-signal (public)
 
 The authoritative product specification is [docs/PRODUCT-SPECIFICATION.md](file:///E:/ScaleVia/scalevia-signal/docs/PRODUCT-SPECIFICATION.md). It supersedes earlier drafts and product names.
 
