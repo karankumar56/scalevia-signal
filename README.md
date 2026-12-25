@@ -3,7 +3,7 @@
 Global AI business intelligence, prospect research and client acquisition software.
 
 **Tagline:** Intelligence That Finds Opportunity.
-**Company:** ScaleVia AI
+
 **Developer:** Karan Kumar
 **Repository:** https://github.com/karankumar56/scalevia-signal (public)
 
