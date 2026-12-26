@@ -1,0 +1,44 @@
+export {
+  createApiApp,
+  createShutdown,
+  startApi,
+  type ApiDependencies,
+  type Shutdown,
+  type ShutdownTarget,
+} from "./bootstrap";
+export { AppModule, type AppModuleOptions } from "./app.module";
+export {
+  ApiConfigError,
+  loadApiConfig,
+  nestLogLevels,
+  type ApiConfig,
+  type LogLevel,
+  type NodeEnv,
+} from "./config/api-config";
+export { HealthController, type LiveStatus, type ReadyStatus } from "./health/health.controller";
+export {
+  failureCode,
+  PROBE_TIMEOUT_MS,
+  runProbes,
+  type ProbeCheck,
+  type ReadinessProbe,
+  type ReadinessResult,
+} from "./health/readiness";
+export { ApiExceptionFilter } from "./http/api-exception.filter";
+export {
+  describeForLog,
+  INTERNAL_MESSAGE,
+  redact,
+  toErrorEnvelope,
+  type ErrorBody,
+  type ErrorCode,
+  type ErrorEnvelope,
+  type FieldProblem,
+} from "./http/error-envelope";
+export {
+  requestIdMiddleware,
+  resolveRequestId,
+  type RequestIdentity,
+  type RequestWithId,
+} from "./http/request-context";
+export { APP_CONFIG, READINESS_PROBES, STARTED_AT } from "./http/tokens";

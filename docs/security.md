@@ -56,6 +56,17 @@ Suppression records are honoured across campaigns: an opted-out contact is not s
 
 Encryption in transit and at rest, dependency scanning, secret scanning in CI, structured logs with PII redaction, error reporting without payload leakage, tested backups and a documented restore procedure, incident logging.
 
+## What is enforced in code already
+
+Verified by the suite as of 2026-12-25, not planned:
+
+- **Tenant isolation** — row-level security is applied to the live database with a restricted role, and `withTenantSession` switches to it and sets both claims inside the transaction. Cross-tenant reads, writes aimed at another workspace, a session that forgets its claim, and audit-row rewrites are each asserted as real PostgreSQL rejections.
+- **Error reporting without payload leakage** — one envelope for every failure; a 5xx repeats nothing of its cause; validation errors carry field paths and rule codes instead of submitted values; anything credential-shaped is removed before text is published or logged. The suite fails when redaction is disabled.
+- **Structured request logs** — method, path, status, envelope code and request id. A 4xx logs no cause; a 5xx logs a redacted one. The parser's own message, which quotes the start of the submitted body, is never used as the response message.
+- **Request validation at the configuration boundary** — origins, ports, header names, log level, proxy trust and body limits are validated at startup, and a contradictory environment stops the process instead of producing a silently open API.
+- **The fetch layer** — SSRF defence with DNS pinning, robots enforcement, redirect and scheme rules, budget accounting. Unit and local-socket tests only; no real provider has been crawled.
+- **The policy evaluator** and the source-governance presets.
+
 ## Not yet done
 
-Nothing in this document is implemented — Phase 0 records the requirements. The security-sensitive paths to review first when code lands: the fetch layer, the authorisation guard, the policy evaluator, and the export endpoints.
+The **authorisation guard** is the first item, and it is blocked on the identity decision: there is no session, so there is nothing to authorise against, and no route other than the health endpoints exists yet. Rate limiting, export endpoints and detail-job authorization follow their routes. Then dependency and secret scanning in CI, tested backups with a documented restore, and incident logging. The security-sensitive paths to review as they land: the authorisation guard, the export endpoints, and the connector credential store.

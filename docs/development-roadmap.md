@@ -1,6 +1,6 @@
 # Development roadmap
 
-Phase numbering follows specification §21. **Current position: Phase 1, database layer applied and tested against the live project.**
+Phase numbering follows specification §21. **Current position: Phase 1, database layer applied and tested against the live project, API serving and validating real HTTP traffic.**
 
 ## Owner decisions
 
@@ -30,13 +30,17 @@ Recorded 2026-12-25.
 
 ## Phase 1 — working foundation
 
-Blocking prerequisite: a reachable PostgreSQL (**met** — Supabase, migrations applied) and Redis (not yet needed; the queue is deferred with the API).
+Blocking prerequisite: a reachable PostgreSQL (**met** — Supabase, migrations applied) and Redis (not yet needed; the queue waits for the first job type, not for the API).
 
 Built so far: shared value/money/result primitives, Zod contracts, domain transitions, explainable scoring, source governance policy, and the research connector safety layer (SSRF defence, DNS pinning, robots enforcement, extraction, budget accounting).
 
-Database, added 2026-12-25: `packages/database` with Drizzle schema for organizations, workspaces, users, memberships, invitations, audit events, the evidence spine and the first two fact tables. Two migrations applied to the live project — `0000_tenancy_and_evidence`, then `0001_row_level_security` with a restricted role and eleven policies. `withTenantSession` is the access path on top of them: it switches role, sets both tenant claims inside the transaction, verifies the server honoured them, commits on success and rolls back on any throw. Isolation, the evidence-without-claim rejections, audit immutability and the session contract are verified against the real server, not mocked. 404 tests pass across 27 files.
+Database, added 2026-12-25: `packages/database` with Drizzle schema for organizations, workspaces, users, memberships, invitations, audit events, the evidence spine and the first two fact tables. Two migrations applied to the live project — `0000_tenancy_and_evidence`, then `0001_row_level_security` with a restricted role and eleven policies. `withTenantSession` is the access path on top of them: it switches role, sets both tenant claims inside the transaction, verifies the server honoured them, commits on success and rolls back on any throw. Isolation, the evidence-without-claim rejections, audit immutability and the session contract are verified against the real server, not mocked.
 
-Remaining: NestJS API with health/config/error envelope, auth via the chosen identity provider (signup, login, email verification, MFA, sessions, revocation, password reset), the workspace-visibility policy that a signed-in user needs before they can pick a workspace (blocked on the same identity decision — see database-design open items), repositories for campaigns, jobs and CRM records on top of the session layer, migrations for campaigns, jobs, leads and CRM, the design system with light/dark themes, Next.js app shell with the 13 navigation areas, and a Tauri 2 desktop shell with OS credential storage and notification plumbing.
+API, added 2026-12-25: `apps/api` on NestJS 12.7.6 — environment validation that refuses to start a process with a contradictory configuration, a request id attached before routing, one error envelope for every failure with redaction of anything credential-shaped, `/health` and `/ready` where readiness publishes probe names and reason codes instead of driver text, a CORS allowlist with credentials, and a body limit applied before any handler runs. Dependency injection uses explicit `Symbol()` tokens because the tests and the dev runner transform with esbuild, which cannot emit `design:paramtypes`. Tests boot the application on an ephemeral port and drive it with real requests, including a request written straight to a socket, so the assertions cover what a client receives rather than what a controller returns. `npm run api:dev` was run for real: the process booted against Supabase, `/ready` reported the database healthy in 58 ms, an unknown route answered with the JSON envelope, and a malformed body answered 400 `invalid_json` without repeating any of the submitted text. Disabling redaction makes the suite fail, which is the check that the leak assertions have teeth. 481 tests pass across 33 files.
+
+Two things about this increment are verified only as far as stated: graceful shutdown is tested as the extracted ordering rule (`stop` before `release`, second signal ignored), but signal **delivery** from a Windows console was not exercised, because a detached process here can only be killed forcefully; and the API has no authentication, no OpenAPI document and no business routes yet, so nothing about Phase 1 acceptance is met by it.
+
+Remaining: auth via the chosen identity provider (signup, login, email verification, MFA, sessions, revocation, password reset), the workspace-visibility policy that a signed-in user needs before they can pick a workspace (blocked on the same identity decision — see database-design open items), repositories for campaigns, jobs and CRM records on top of the session layer, migrations for campaigns, jobs, leads and CRM, the design system with light/dark themes, Next.js app shell with the 13 navigation areas, and a Tauri 2 desktop shell with OS credential storage and notification plumbing.
 
 Acceptance: register, verify email, sign in on web and desktop, create a workspace, see the same records in both, and every private route rejected server-side without a session. **Tests, not screenshots.**
 

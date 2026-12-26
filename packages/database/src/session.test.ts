@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { asOrganizationId, asWorkspaceId, type TenantScope } from "@scalevia/shared";
 import { applyMigrations, closeDatabase, createDatabase, type Database } from "./client";
 import {
   assertTenantScope,
   TENANT_ROLE,
   TenantScopeError,
   withTenantSession,
-  type TenantScope,
   type TenantSession,
 } from "./session";
 import { databaseConfigured, loadEnvFile, warnWithoutDatabase } from "./test-support";
@@ -35,8 +35,18 @@ const createdUsers: string[] = [];
 const createdWorkspaces: string[] = [];
 const createdOrganizations: string[] = [];
 
-const scopeC = (): TenantScope => ({ organizationId: tenants.orgC, workspaceId: tenants.wsC });
-const scopeD = (): TenantScope => ({ organizationId: tenants.orgD, workspaceId: tenants.wsD });
+/** Builds a scope without the brand checks, so the boundary validation itself is what gets tested. */
+const scopeOf = (organizationId: unknown, workspaceId: unknown): TenantScope =>
+  ({ organizationId, workspaceId }) as unknown as TenantScope;
+
+const scopeC = (): TenantScope => ({
+  organizationId: asOrganizationId(tenants.orgC),
+  workspaceId: asWorkspaceId(tenants.wsC),
+});
+const scopeD = (): TenantScope => ({
+  organizationId: asOrganizationId(tenants.orgD),
+  workspaceId: asWorkspaceId(tenants.wsD),
+});
 
 const evidenceInsert =
   `insert into evidence_record
@@ -73,28 +83,23 @@ const excerptCount = async (excerpt: string): Promise<number> => {
 
 describe("tenant scope validation", () => {
   it("accepts a well-formed pair", () => {
-    expect(() => assertTenantScope({ organizationId: randomUUID(), workspaceId: randomUUID() })).not.toThrow();
+    expect(() => assertTenantScope(scopeOf(randomUUID(), randomUUID()))).not.toThrow();
   });
 
   it("refuses a name where an organization id is expected", () => {
-    expect(() => assertTenantScope({ organizationId: "acme", workspaceId: randomUUID() })).toThrow(
-      /organizationId/,
-    );
+    expect(() => assertTenantScope(scopeOf("acme", randomUUID()))).toThrow(/organizationId/);
   });
 
   it("refuses an empty workspace id", () => {
-    expect(() => assertTenantScope({ organizationId: randomUUID(), workspaceId: "" })).toThrow(
-      TenantScopeError,
-    );
+    expect(() => assertTenantScope(scopeOf(randomUUID(), ""))).toThrow(TenantScopeError);
   });
 
   it("refuses a value that is not a string at all", () => {
-    expect(() =>
-      assertTenantScope({
-        organizationId: randomUUID(),
-        workspaceId: 42 as unknown as string,
-      }),
-    ).toThrow(/workspaceId/);
+    expect(() => assertTenantScope(scopeOf(randomUUID(), 42))).toThrow(/workspaceId/);
+  });
+
+  it("refuses the opaque-but-not-UUID form the shared brand would allow", () => {
+    expect(() => assertTenantScope(scopeOf("user_acme_1", "user_acme_1"))).toThrow(TenantScopeError);
   });
 });
 
@@ -231,7 +236,7 @@ describe.skipIf(!enabled)("tenant sessions on the real database", () => {
   it("returns nothing for a scope that mixes an organization with another organization's workspace", async () => {
     const rows = await withTenantSession(
       handle,
-      { organizationId: tenants.orgC, workspaceId: tenants.wsD },
+      scopeOf(tenants.orgC, tenants.wsD),
       (session) => session.query("select id from evidence_record"),
     );
     expect(rows).toHaveLength(0);

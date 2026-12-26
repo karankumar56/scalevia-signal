@@ -1,3 +1,4 @@
+import type { TenantScope } from "@scalevia/shared";
 import type { QueryResultRow } from "pg";
 import type { Database } from "./client";
 
@@ -18,14 +19,12 @@ export class TenantScopeError extends Error {
   override readonly name = "TenantScopeError";
 }
 
-/** The pair every tenant-owned row is keyed on. Both halves are required; see docs/database-design.md. */
-export type TenantScope = {
-  readonly organizationId: string;
-  readonly workspaceId: string;
-};
-
 /**
  * Rejects a malformed scope at the boundary instead of letting the database interpret it.
+ *
+ * `TenantScope` comes from `@scalevia/shared`, where the repository layer, the API and the workers all
+ * thread the same branded pair. What the database adds is the UUID rule: these ids are `uuid` columns, so
+ * a value that is merely well-formed as an opaque token is still refused.
  *
  * `current_organization_id()` and `current_workspace_id()` turn anything non-UUID into SQL NULL, and a
  * NULL claim makes every policy return false. The query would then succeed with zero rows — identical

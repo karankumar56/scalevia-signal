@@ -28,6 +28,5 @@ export {
   TENANT_ROLE,
   TenantScopeError,
   withTenantSession,
-  type TenantScope,
   type TenantSession,
 } from "./session";

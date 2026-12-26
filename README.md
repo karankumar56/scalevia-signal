@@ -23,7 +23,7 @@ If 100 prospects are requested and only 63 qualify, the product returns 63 and e
 
 ## Current status
 
-Phase 1 — working foundation. The database now exists and the first migrations are applied to it; the API, web app and desktop shell are not started.
+Phase 1 — working foundation. The database exists with its first migrations applied and reachable from code; the API now serves and validates real HTTP traffic. The web app and desktop shell are not started.
 
 | Area | State |
 | --- | --- |
@@ -36,11 +36,26 @@ Phase 1 — working foundation. The database now exists and the first migrations
 | Migrations 0000 (tenancy, audit, evidence spine, first fact tables) | Applied to Supabase, Postgres 17.12 |
 | Migration 0001 (row-level security, restricted roles) | Applied — 11 policies, cross-tenant tests pass |
 | Tenant session layer (`withTenantSession`) | Built — commit, rollback and claim-carryover verified live |
-| Automated tests | 404 passing across 27 files; `tsc --noEmit` clean |
-| Web app, API, desktop app, workers | Not started |
+| API process: config validation, request identity, error envelope | Built — driven over real HTTP, booted as a process |
+| Health endpoints (`/health`, `/ready`) | Built — `/ready` probes the live database (58 ms) |
+| Automated tests | 481 passing across 33 files; `tsc --noEmit` clean |
+| Web app, desktop app, research workers | Not started |
 | Live provider connectors | Not started — Brave key verified working, connector not written |
 
-Verification status: the connector layer is exercised by unit and local-socket tests only — no real provider has been crawled, so do not read the green suite as proof that research works. The database layer is different: `tenant-isolation.test.ts` and `session.test.ts` run against the live Supabase project and assert the real rejections (a confirmed fact with no evidence row, evidence borrowed from another workspace, a scoped session reading another tenant's rows, an audit-row rewrite) plus the session layer's own contract (a commit that persists, a throw that rolls back, and no tenant claim left on a connection the pool hands to the next caller). Those are PostgreSQL behaviour, not mocks.
+Verification status: the connector layer is exercised by unit and local-socket tests only — no real provider has been crawled, so do not read the green suite as proof that research works. The database layer is different: `tenant-isolation.test.ts` and `session.test.ts` run against the live Supabase project and assert the real rejections (a confirmed fact with no evidence row, evidence borrowed from another workspace, a scoped session reading another tenant's rows, an audit-row rewrite) plus the session layer's own contract (a commit that persists, a throw that rolls back, and no tenant claim left on a connection the pool hands to the next caller). Those are PostgreSQL behaviour, not mocks. The API layer is tested the same way it will be used: `app.http.test.ts` boots the application on an ephemeral port and sends real requests, so the assertions are about the bytes a client receives — status codes, headers, the JSON envelope, a CORS preflight, a body the parser rejected. Redaction is not taken on trust: the suite fails when credential redaction is disabled or when a 5xx is allowed to repeat its cause.
+
+## Running the API locally
+
+```bash
+npm install
+npm test              # everything, including the live-database suites
+npm run typecheck
+npm run api:dev       # reads .env, listens on http://127.0.0.1:3001
+curl http://127.0.0.1:3001/health
+curl http://127.0.0.1:3001/ready
+```
+
+`/health` answers without touching anything else, so it is what a process supervisor should watch. `/ready` runs the probes and answers 200 or 503; it reports which dependency failed and a machine-readable reason code, never the driver's own text. Node 22.12 or newer is required because `api:dev` loads `.env` through Node itself.
 
 ## Environment blockers on the development machine
 

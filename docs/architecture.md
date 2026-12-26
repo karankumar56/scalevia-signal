@@ -21,6 +21,26 @@ Two Node processes only:
 
 Separating them is the point: research must keep running when the desktop app is closed, and a long crawl must never occupy an API request worker.
 
+## HTTP contract as built
+
+Added 2026-12-25 with the first `apps/api` increment: configuration, request identity, the error envelope, and the two health endpoints. These rules apply to every route added afterwards, which is why they are in the architecture document rather than only in code.
+
+| Rule | Where it is enforced | Why |
+| --- | --- | --- |
+| Every failure answers with one envelope: `code`, `message`, `status`, `requestId`, `retryable`, optional `details[]` of `{path, issue}` | `http/error-envelope.ts` + `http/api-exception.filter.ts` | A client that has to parse three error shapes will parse none of them reliably, and the web and desktop shells share this code |
+| A 5xx never repeats the cause | `toErrorEnvelope` forces `INTERNAL_MESSAGE` above 499 | Driver and provider errors quote connection strings, table names and request bodies |
+| Nothing submitted is echoed back | validation failures publish field paths and rule codes only | The submitted value is often the personal data itself (docs/security.md) |
+| Secrets are removed before text is published or logged | `redact()` — URL schemes with credentials, JWTs, `Bearer`/`Basic`, `key=value` | A support screenshot of a response must not be a credential leak |
+| Every response carries a request id, assigned before routing | `http/request-context.ts` | The most useful id is on the 404 a user reports; a route-scoped middleware never runs for it |
+| A caller-supplied id is kept only if it is `[A-Za-z0-9._~-]{1,64}` | `resolveRequestId` | Anything else risks response splitting or log inflation; a duplicated header becomes a fresh id because two ids cannot both be right |
+| `/health` consults nothing; `/ready` runs probes and answers 200 or 503 | `health/health.controller.ts` | Liveness must not flap because a dependency is slow. Readiness publishes probe names and a reason code (`unreachable`, `authentication_failed`, `tls_trust`, `schema_missing`, `timeout`), never the driver's message |
+| Configuration is read once, in `main.ts`, and validated | `config/api-config.ts` | A process either starts with a coherent configuration or refuses to start; `*` origins, non-absolute origins and CRLF-capable header names are refused, and production requires an explicit allowlist |
+| CORS is an allowlist with credentials, never a mirror of the request origin | `bootstrap.ts` | Nest's default reflects the caller's origin; with credentialed requests that lets one tenant's browser act on another's behalf |
+| Body limit applies before any handler runs | `app.useBodyParser` | A parser that accepts an unbounded JSON body turns one request into an out-of-memory event |
+| Shutdown stops the listener, then releases the pool, once | `createShutdown` | Closing the pool first makes in-flight requests fail on their next query; a second signal must not repeat the teardown |
+
+Not built yet: authentication, OpenAPI generation, and every business route. The envelope rules above are what those will inherit.
+
 ## Package boundaries
 
 | Package | Responsibility | Must not |
