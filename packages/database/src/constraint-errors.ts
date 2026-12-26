@@ -1,0 +1,204 @@
+/**
+ * Turning a PostgreSQL rejection into something a caller can act on.
+ *
+ * The constraints in `./schema` are the authority on what may be stored — that is deliberate, because a
+ * rule enforced only in TypeScript is a rule every future caller can forget. What this file adds is the
+ * other half: a rejected write has to arrive as a *named rule* rather than a driver error, so the API can
+ * answer "a confirmed fact needs evidence behind it" instead of a 500 about `business_entity_...`.
+ *
+ * Which fields the server reports was measured against the live database rather than assumed:
+ * `23514`, `23505` and `23503` name the constraint; `23502` names a column and no constraint at all, and
+ * NOT NULL does not appear in `pg_constraint` as a check row on PostgreSQL 17, so it can only be
+ * classified from the column. `42501` carries neither — and it is what a cross-tenant write gets, because
+ * the row-level security policy fires before the composite foreign key is ever consulted.
+ *
+ * The messages here are developer-facing. They never quote the submitted values: an excerpt or a contact
+ * address is exactly the personal data the logging rules in docs/security.md forbid repeating.
+ */
+
+/** What the database refused, in one stable token. Add to the maps below when a constraint is added. */
+export type ConstraintReason =
+  // The evidence spine.
+  | "evidence_url_blank"
+  | "evidence_field_name_blank"
+  | "evidence_excerpt_blank"
+  | "evidence_excerpt_too_long"
+  | "evidence_confidence_out_of_range"
+  | "evidence_expiry_not_after_retrieval"
+  | "evidence_kept_without_deletion_date"
+  // A claim and its support must agree, in both directions.
+  | "confirmed_claim_needs_evidence"
+  | "absent_claim_keeps_a_value"
+  | "guessed_claim_carries_a_citation"
+  | "contact_kind_not_allowed"
+  | "company_name_blank"
+  // Uniqueness inside a tenant.
+  | "duplicate_domain_in_workspace"
+  | "duplicate_slug_in_organization"
+  | "duplicate_default_workspace"
+  | "duplicate_row"
+  // Cross-tenant and policy refusals.
+  | "tenant_scope_mismatch"
+  | "evidence_from_another_workspace"
+  | "parent_company_missing"
+  | "company_missing"
+  /**
+   * A write the security rules refused. `42501` is also what a missing table grant reports, so this token
+   * covers both: the caller's action is the same and the difference is a deployment fault, not a data rule.
+   */
+  | "write_refused_by_security_rules"
+  | "required_field_missing"
+  | "value_out_of_range"
+  | "constraint_violation";
+
+export type ConstraintProblem = {
+  readonly reason: ConstraintReason;
+  /** The request field to correct, when the failure names one. */
+  readonly field?: string;
+};
+
+/**
+ * Keyed by constraint name, because that is what PostgreSQL reports and what the schema files declare.
+ * `classifiesEveryCheckConstraintOnTheWrittenTables` in the live suite fails if a check is added without
+ * an entry here.
+ */
+const CHECK_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
+  evidence_url_not_blank: { reason: "evidence_url_blank", field: "url" },
+  evidence_field_name_not_blank: { reason: "evidence_field_name_blank", field: "fieldName" },
+  evidence_excerpt_not_blank: { reason: "evidence_excerpt_blank", field: "excerpt" },
+  evidence_excerpt_within_cap: { reason: "evidence_excerpt_too_long", field: "excerpt" },
+  evidence_confidence_range: { reason: "evidence_confidence_out_of_range", field: "confidenceBps" },
+  evidence_expiry_after_retrieval: { reason: "evidence_expiry_not_after_retrieval", field: "expiresAt" },
+  evidence_unstorageable_must_expire: { reason: "evidence_kept_without_deletion_date", field: "expiresAt" },
+  business_entity_display_name_not_blank: { reason: "company_name_blank", field: "displayName" },
+  business_entity_normalized_name_not_blank: { reason: "company_name_blank", field: "normalizedName" },
+  business_entity_confirmed_domain_needs_evidence: {
+    reason: "confirmed_claim_needs_evidence",
+    field: "domainEvidenceId",
+  },
+  business_entity_absent_domain_has_no_value: { reason: "absent_claim_keeps_a_value", field: "domainStatus" },
+  business_entity_inferred_domain_uncited: {
+    reason: "guessed_claim_carries_a_citation",
+    field: "domainEvidenceId",
+  },
+  business_contact_confirmed_needs_evidence: { reason: "confirmed_claim_needs_evidence", field: "evidenceId" },
+  business_contact_absent_has_no_value: { reason: "absent_claim_keeps_a_value", field: "dataStatus" },
+  business_contact_kind_allowed: { reason: "contact_kind_not_allowed", field: "kind" },
+};
+
+const UNIQUE_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
+  business_entity_domain_within_workspace: { reason: "duplicate_domain_in_workspace", field: "domainKey" },
+  workspace_slug_within_organization: { reason: "duplicate_slug_in_organization", field: "slug" },
+  workspace_one_default_per_organization: { reason: "duplicate_default_workspace", field: "isDefault" },
+};
+
+/**
+ * Reachable mostly from the owner-role paths — a tenant session is refused by the policy first — but the
+ * retention job and the migration runner write as the owner, and a misfiled row there must name itself.
+ */
+const FOREIGN_KEY_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
+  business_entity_scope_fk: { reason: "tenant_scope_mismatch" },
+  business_contact_scope_fk: { reason: "tenant_scope_mismatch" },
+  evidence_record_scope_fk: { reason: "tenant_scope_mismatch" },
+  business_entity_domain_evidence_fk: { reason: "evidence_from_another_workspace", field: "domainEvidenceId" },
+  business_contact_evidence_fk: { reason: "evidence_from_another_workspace", field: "evidenceId" },
+  business_entity_parent_fk: { reason: "parent_company_missing", field: "parentId" },
+  business_contact_entity_fk: { reason: "company_missing", field: "entityId" },
+};
+
+const problemFor = (code: string, constraint: string): ConstraintProblem | undefined => {
+  if (code === "23514") return CHECK_CONSTRAINTS[constraint];
+  if (code === "23505") return UNIQUE_CONSTRAINTS[constraint];
+  if (code === "23503") return FOREIGN_KEY_CONSTRAINTS[constraint];
+  return undefined;
+};
+
+/**
+ * The codes this layer can name. Everything else passes through untouched: a `22012` division by zero or a
+ * connection failure is a fault in the software or the link, and dressing it up as a data rule would hide
+ * a bug behind a client error — the opposite of what this file is for.
+ */
+const CLASSIFIED_CODES: readonly string[] = [
+  "23514",
+  "23505",
+  "23503",
+  "42501",
+  "23502",
+  "22001",
+  "22003",
+];
+
+const reasonWithoutAName = (code: string): ConstraintReason => {
+  // 23502 without a column should be impossible, but a client error naming no field beats a 500.
+  if (code === "23502") return "required_field_missing";
+  if (code === "42501") return "write_refused_by_security_rules";
+  // 23505 with an unrecognised name: several tenant-scoped unique targets exist, so say only that it collided.
+  if (code === "23505") return "duplicate_row";
+  if (code === "23503") return "tenant_scope_mismatch";
+  if (code === "22001" || code === "22003") return "value_out_of_range";
+  return "constraint_violation";
+};
+
+/** `display_name` becomes `displayName`, which is how every repository input names the same value. */
+const fieldForColumn = (column: string): string =>
+  column.replace(/_+([a-z0-9])/g, (_match, character: string) => character.toUpperCase());
+
+export class DatabaseConstraintError extends Error {
+  override readonly name = "DatabaseConstraintError";
+  readonly postgresCode: string;
+  readonly constraint: string | undefined;
+  readonly reason: ConstraintReason;
+  readonly field: string | undefined;
+
+  constructor(input: {
+    readonly postgresCode: string;
+    readonly constraint: string | undefined;
+    readonly reason: ConstraintReason;
+    readonly field?: string;
+    readonly cause: unknown;
+  }) {
+    // The rule is named, the values are not. `cause` keeps the driver error for the log, which redacts it.
+    super(
+      `the database refused this write (${input.reason})` +
+        (input.constraint === undefined ? "" : ` — constraint ${input.constraint}`),
+      { cause: input.cause },
+    );
+    this.postgresCode = input.postgresCode;
+    this.constraint = input.constraint;
+    this.reason = input.reason;
+    this.field = input.field;
+  }
+}
+
+/**
+ * Names a rejection, or returns the original error untouched.
+ *
+ * An unmapped constraint is still a rejection the caller must not mistake for success, so it comes back as
+ * `constraint_violation` with the name preserved. Falling through to a plain 500 instead would hide a data
+ * rule behind a server alert — which is how a policy gap gets shipped.
+ */
+export const classifyDatabaseError = (error: unknown): unknown => {
+  if (typeof error !== "object" || error === null) return error;
+  const carrier = error as { code?: unknown; constraint?: unknown; column?: unknown };
+  if (typeof carrier.code !== "string" || !CLASSIFIED_CODES.includes(carrier.code)) return error;
+
+  const constraint = typeof carrier.constraint === "string" ? carrier.constraint : undefined;
+  const named = constraint === undefined ? undefined : problemFor(carrier.code, constraint);
+  const column = typeof carrier.column === "string" ? carrier.column : undefined;
+  const field = named?.field ?? (carrier.code === "23502" && column !== undefined ? fieldForColumn(column) : undefined);
+
+  return new DatabaseConstraintError({
+    postgresCode: carrier.code,
+    constraint,
+    reason: named?.reason ?? reasonWithoutAName(carrier.code),
+    ...(field === undefined ? {} : { field }),
+    cause: error,
+  });
+};
+
+/** Every constraint name this file claims to know, for the schema-sync test. */
+export const KNOWN_CONSTRAINT_NAMES: readonly string[] = [
+  ...Object.keys(CHECK_CONSTRAINTS),
+  ...Object.keys(UNIQUE_CONSTRAINTS),
+  ...Object.keys(FOREIGN_KEY_CONSTRAINTS),
+];

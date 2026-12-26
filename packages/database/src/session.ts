@@ -1,6 +1,7 @@
 import type { TenantScope } from "@scalevia/shared";
 import type { QueryResultRow } from "pg";
 import type { Database } from "./client";
+import { classifyDatabaseError, DatabaseConstraintError } from "./constraint-errors";
 
 /**
  * The role every application session runs as.
@@ -51,7 +52,32 @@ export type TenantSession = {
     params?: readonly unknown[],
   ) => Promise<Row[]>;
   execute: (sql: string, params?: readonly unknown[]) => Promise<number>;
+  /** Tries one unit of work without letting its failure end the transaction. */
+  attempt: <T>(body: (session: TenantSession) => Promise<T>) => Promise<AttemptOutcome<T>>;
 };
+
+/**
+ * The result of {@link TenantSession.attempt}: the value, or the named refusal.
+ *
+ * The refusal is returned rather than thrown because the whole point is that the caller keeps going —
+ * researching the next candidate must not depend on remembering to write a `try`. It is still typed, so
+ * ignoring it is a visible choice rather than an absent signal.
+ */
+export type AttemptOutcome<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: unknown };
+
+/**
+ * Raised when a body returned normally but the transaction it ran in had already aborted.
+ *
+ * Measured against the live server: after a rejected write, every later statement fails with `25P02`,
+ * yet `commit` reports **no error** — PostgreSQL answers it with the command tag `ROLLBACK`. Without this
+ * check a repository that caught a constraint failure would hand the caller a successful commit and store
+ * nothing, which is a silently empty database rather than a bug anyone would notice.
+ */
+export class TenantCommitRefusedError extends Error {
+  override readonly name = "TenantCommitRefusedError";
+}
 
 /**
  * Runs `body` inside a transaction scoped to one tenant, committing on success and rolling back on any
@@ -64,6 +90,11 @@ export type TenantSession = {
  *
  * Do not nest these. An inner call checks out a second connection, so concurrency at or above the pool
  * limit would block until the outer transaction finishes.
+ *
+ * A rejected write has to leave `body` by throwing. That is not a style preference: PostgreSQL aborts the
+ * whole transaction at the first failure, and a `commit` issued afterwards succeeds while writing nothing.
+ * `session.attempt` is the supported alternative when one refusal should be tolerated, because it undoes
+ * only that unit of work inside a savepoint.
  */
 export const withTenantSession = async <T>(
   handle: Database,
@@ -127,6 +158,7 @@ export const withTenantSession = async <T>(
       );
     }
 
+    let attempts = 0;
     const session: TenantSession = {
       scope,
       query: async <Row extends QueryResultRow = QueryResultRow>(
@@ -135,11 +167,37 @@ export const withTenantSession = async <T>(
       ): Promise<Row[]> => (await statement<Row>(sql, params)).rows,
       execute: async (sql: string, params?: readonly unknown[]): Promise<number> =>
         (await statement(sql, params)).rowCount ?? 0,
+      attempt: async <T>(body: (inner: TenantSession) => Promise<T>): Promise<AttemptOutcome<T>> => {
+        // The name is generated here, never supplied by a caller: it is interpolated into a statement.
+        attempts += 1;
+        const mark = `scalevia_attempt_${String(attempts)}`;
+        await statement(`savepoint ${mark}`);
+        let value: T;
+        try {
+          value = await body(session);
+        } catch (error) {
+          const refusal = classifyDatabaseError(error);
+          if (!(refusal instanceof DatabaseConstraintError)) throw error;
+          // Anything else — a lost connection, a bug in the body — must not be reported as a data rule
+          // the caller can shrug at. Recording a failed lookup as "no evidence found" is how an absence
+          // gets invented.
+          await statement(`rollback to savepoint ${mark}`);
+          return { ok: false, error: refusal };
+        }
+        return { ok: true, value };
+      },
     };
 
     const outcome = await body(session);
     ended = true;
-    await client.query("commit");
+    const settled = await client.query("commit");
+    if (settled.command !== "COMMIT") {
+      throw new TenantCommitRefusedError(
+        "the session's work was not stored: PostgreSQL answered COMMIT with " +
+          `${settled.command}, which means the transaction had already aborted. Let the rejected write ` +
+          "propagate out of the body, or run it through session.attempt() to tolerate one refusal.",
+      );
+    }
     return outcome;
   } catch (error) {
     ended = true;

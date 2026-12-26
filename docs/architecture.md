@@ -41,6 +41,24 @@ Added 2026-12-25 with the first `apps/api` increment: configuration, request ide
 
 Not built yet: authentication, OpenAPI generation, and every business route. The envelope rules above are what those will inherit.
 
+## Data access as built
+
+The layer under the API: how a research result becomes a row, and what happens when the database says no.
+
+| Rule | Where it is enforced | Why |
+| --- | --- | --- |
+| A repository call cannot choose its own tenant columns | `recordEvidence`, `recordCompany`, `recordContact` read `organization_id`/`workspace_id` from the session's verified claims | `workspace_id` being writable by the caller is the hole row-level security is not supposed to have to plug alone |
+| A claim, its value and its citation cannot disagree in the argument | `DomainClaim` and `ContactClaim` in `repositories/companies.ts` | The constraints stay as the authority; the union only moves the mistake to compile time, where it is cheaper |
+| A rejected write arrives as a named rule with the field to correct | `constraint-errors.ts` maps constraint names, and reads the column for `23502` | A caller can fix `domainEvidenceId`. Nobody can fix `business_entity_..._check`, and a 500 teaches the operator nothing |
+| Not every server error is a data rule | codes outside the map are returned untouched | A `22012`, a deadlock or a lost connection dressed up as a constraint becomes a client error that is never investigated |
+| Reading another tenant's row answers "not found" | `findCompany` and `findEvidence` return `undefined` | The policies filter rather than refuse, so an error here would leak that the row exists |
+| A rejected write ends the session | `withTenantSession` will not call an aborted transaction a commit | Measured: PostgreSQL answers `COMMIT` after an abort with the tag `ROLLBACK` and **no error**. Without the check, the caller stores nothing and reports success |
+| Tolerating one refusal takes a savepoint | `session.attempt()` in `session.ts` | The pipeline has to move on after a dedup collision. Catching the error by hand trips the rule above, which is why the helper exists and why it only swallows a classified refusal |
+| An unclassified check constraint cannot be added quietly | the live suite compares `pg_constraint` against `KNOWN_CONSTRAINT_NAMES` | A migration that adds a rule nobody named would otherwise reach a user as a 500 |
+| Migrations run before the test files, not inside them | `tooling/vitest-database-setup.ts` | `pg_advisory_lock` taken while holding one of five pooled connections made unrelated suites time out with no shared state |
+
+Not built yet: the campaign, job, lead and CRM tables, and any read that pages.
+
 ## Package boundaries
 
 | Package | Responsibility | Must not |
