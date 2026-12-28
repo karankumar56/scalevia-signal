@@ -101,6 +101,21 @@ export type ConstraintReason =
   | "converted_before_contact"
   | "duplicate_lead_in_campaign"
   | "duplicate_lead_in_workspace"
+  // The CRM board: a stage that repeats, and a deal that owes its outcome.
+  | "pipeline_name_blank"
+  | "duplicate_pipeline_name"
+  | "duplicate_default_pipeline"
+  | "stage_name_blank"
+  | "duplicate_stage_name"
+  | "duplicate_stage_position"
+  | "stage_position_negative"
+  | "deal_value_incomplete"
+  | "deal_amount_negative"
+  | "deal_both_outcomes"
+  | "deal_loss_unexplained"
+  | "deal_reason_without_outcome"
+  | "deal_closed_before_created"
+  | "duplicate_open_deal_for_lead"
   // Scoring: the number has to agree with its own explanation.
   | "score_algorithm_blank"
   | "score_weights_incomplete"
@@ -118,12 +133,15 @@ export type ConstraintReason =
   | "score_contribution_out_of_range"
   | "score_reason_position_negative"
   | "duplicate_reason_position"
-  // Rows the lead table points at, which may not be absent or belong to someone else.
+  // Rows another table is required to point at, which may not be absent or belong to someone else.
   | "lead_missing"
   | "lead_author_missing"
   | "decision_author_missing"
   | "duplicate_survivor_missing"
   | "score_version_missing"
+  | "pipeline_missing"
+  | "stage_missing"
+  | "deal_author_missing"
   /** A value longer than its column allows; the field names which one. */
   | "value_too_long"
   /**
@@ -275,6 +293,26 @@ const CHECK_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
     field: "reasons",
   },
   lead_score_reason_position_non_negative: { reason: "score_reason_position_negative", field: "reasons" },
+
+  // CRM. A board is named and ordered, so the two ways to break it are a blank or a collision; a deal is
+  // counted in reports, so the ways to break it are a half-stated value and an outcome nobody explained.
+  crm_pipeline_name_not_blank: { reason: "pipeline_name_blank", field: "name" },
+  crm_pipeline_name_within_cap: { reason: "value_too_long", field: "name" },
+  crm_pipeline_description_within_cap: { reason: "value_too_long", field: "description" },
+  crm_stage_name_not_blank: { reason: "stage_name_blank", field: "name" },
+  crm_stage_name_within_cap: { reason: "value_too_long", field: "name" },
+  crm_stage_position_non_negative: { reason: "stage_position_negative", field: "position" },
+  // Reported against the amount rather than the currency: the pair is what is missing, and the caller
+  // decides which half to add.
+  crm_deal_amount_pairing: { reason: "deal_value_incomplete", field: "amountMinorUnits" },
+  crm_deal_amount_non_negative: { reason: "deal_amount_negative", field: "amountMinorUnits" },
+  crm_deal_currency_iso: { reason: "currency_not_iso", field: "currency" },
+  crm_deal_outcome_exclusive: { reason: "deal_both_outcomes", field: "at" },
+  crm_deal_lost_explained: { reason: "deal_loss_unexplained", field: "lossReason" },
+  crm_deal_loss_reason_within_cap: { reason: "value_too_long", field: "lossReason" },
+  crm_deal_won_after_creation: { reason: "deal_closed_before_created", field: "at" },
+  crm_deal_lost_after_creation: { reason: "deal_closed_before_created", field: "at" },
+  crm_deal_reason_needs_outcome: { reason: "deal_reason_without_outcome", field: "lossReason" },
 };
 
 const UNIQUE_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
@@ -290,6 +328,15 @@ const UNIQUE_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
   lead_entity_without_campaign: { reason: "duplicate_lead_in_workspace", field: "entityId" },
   lead_score_dimension_once_per_version: { reason: "duplicate_score_dimension", field: "dimensions" },
   lead_score_reason_position_once: { reason: "duplicate_reason_position", field: "reasons" },
+
+  // Boards and stages collide on what the user typed, deals on the state they are in. The last one is a
+  // partial index, so it only fires while both outcome columns are empty — re-engaging a company whose deal
+  // was won or lost last year is allowed.
+  crm_pipeline_name_within_workspace: { reason: "duplicate_pipeline_name", field: "name" },
+  crm_pipeline_one_default_per_workspace: { reason: "duplicate_default_pipeline", field: "isDefault" },
+  crm_stage_name_within_pipeline: { reason: "duplicate_stage_name", field: "name" },
+  crm_stage_position_within_pipeline: { reason: "duplicate_stage_position", field: "position" },
+  crm_deal_one_open_per_lead_within_pipeline: { reason: "duplicate_open_deal_for_lead", field: "leadId" },
 };
 
 /**
@@ -329,6 +376,18 @@ const FOREIGN_KEY_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
   lead_score_dimension_version_fk: { reason: "score_version_missing", field: "scoreVersionId" },
   lead_score_reason_version_fk: { reason: "score_version_missing", field: "scoreVersionId" },
   lead_score_reason_evidence_fk: { reason: "evidence_from_another_workspace", field: "evidenceId" },
+
+  crm_pipeline_scope_fk: { reason: "tenant_scope_mismatch" },
+  crm_stage_scope_fk: { reason: "tenant_scope_mismatch" },
+  crm_deal_scope_fk: { reason: "tenant_scope_mismatch" },
+  crm_stage_pipeline_fk: { reason: "pipeline_missing", field: "pipelineId" },
+  crm_deal_pipeline_fk: { reason: "pipeline_missing", field: "pipelineId" },
+  crm_deal_lead_fk: { reason: "lead_missing", field: "leadId" },
+  // One name covers two failures: a stage id that does not exist, and one that exists on another board. The
+  // three-column key cannot tell them apart, which is the point — a deal standing in someone else's column
+  // is the same fault as a column that was never there.
+  crm_deal_stage_fk: { reason: "stage_missing", field: "stageId" },
+  crm_deal_opened_by_user_fk: { reason: "deal_author_missing", field: "openedByUserId" },
 };
 
 const problemFor = (code: string, constraint: string): ConstraintProblem | undefined => {

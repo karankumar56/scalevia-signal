@@ -13,6 +13,14 @@ export {
 } from "./campaign";
 
 export {
+  allowedDealStageKinds,
+  canMoveDeal,
+  dealIsClosed,
+  DEFAULT_PIPELINE_STAGES,
+  isClosedDealStage,
+} from "./deal";
+
+export {
   domainKey,
   identityMatch,
   normalizeCompanyName,

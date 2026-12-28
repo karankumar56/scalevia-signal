@@ -22,6 +22,15 @@ export {
 } from "./schema/tenancy";
 export { evidenceRecord, sameWorkspaceEvidenceKey } from "./schema/evidence";
 export { businessContact, businessEntity } from "./schema/company";
+export {
+  crmDeal,
+  crmPipeline,
+  crmStage,
+  sameWorkspacePipelineKey,
+  type CrmDealRow,
+  type CrmPipelineRow,
+  type CrmStageRow,
+} from "./schema/crm";
 export { timestamptz, textArray } from "./schema/common";
 export {
   assertTenantScope,
@@ -111,4 +120,24 @@ export {
   type ScoreReasonRecord,
   type ScoreVersionRecord,
   type ScoreWeights,
+  addStage,
+  archivePipeline,
+  createPipeline,
+  CrmWriteRefusedError,
+  findDeal,
+  findPipeline,
+  listDeals,
+  listPipelines,
+  listStages,
+  markPipelineDefault,
+  moveDeal,
+  openDeal,
+  setDealValue,
+  type DealRecord,
+  type DealStageKind,
+  type NewDeal,
+  type NewPipeline,
+  type NewStage,
+  type PipelineRecord,
+  type StageRecord,
 } from "./repositories/index";

@@ -80,6 +80,12 @@ export const scoreDimensionEnum = pgEnum("score_dimension", [
   "contactability",
 ]);
 
+/**
+ * Mirrors `dealStageKindSchema`. What a stage does to the numbers, not where it sits on the board:
+ * `open` deals still count toward pipeline value, `won` and `lost` are the outcomes the reports aggregate.
+ */
+export const crmStageKindEnum = pgEnum("crm_stage_kind", ["open", "won", "lost"]);
+
 /** Mirrors `campaignStatusSchema`. `awaiting_approval` and `budget_exhausted` exist so approval is a state, not a vibe. */
 export const campaignStatusEnum = pgEnum("campaign_status", [
   "draft",

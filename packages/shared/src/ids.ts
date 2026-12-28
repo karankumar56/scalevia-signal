@@ -15,6 +15,9 @@ export type CompanyId = Brand<string, "CompanyId">;
 export type ContactId = Brand<string, "ContactId">;
 export type LeadId = Brand<string, "LeadId">;
 export type LeadScoreVersionId = Brand<string, "LeadScoreVersionId">;
+export type PipelineId = Brand<string, "PipelineId">;
+export type DealStageId = Brand<string, "DealStageId">;
+export type DealId = Brand<string, "DealId">;
 export type EvidenceId = Brand<string, "EvidenceId">;
 
 const UUID_OR_OPAQUE = /^[A-Za-z0-9_-]{8,128}$/;
@@ -38,6 +41,9 @@ export const asContactId = (raw: string): ContactId => parse("ContactId", raw);
 export const asLeadId = (raw: string): LeadId => parse("LeadId", raw);
 export const asLeadScoreVersionId = (raw: string): LeadScoreVersionId =>
   parse("LeadScoreVersionId", raw);
+export const asPipelineId = (raw: string): PipelineId => parse("PipelineId", raw);
+export const asDealStageId = (raw: string): DealStageId => parse("DealStageId", raw);
+export const asDealId = (raw: string): DealId => parse("DealId", raw);
 export const asEvidenceId = (raw: string): EvidenceId => parse("EvidenceId", raw);
 
 /** Tenant scope threaded through every repository call; never inferred from a session alone. */

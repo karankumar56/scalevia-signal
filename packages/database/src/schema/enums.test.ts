@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   campaignStatusSchema,
   dataStatusSchema,
+  dealStageKindSchema,
   jobStageSchema,
   jobStatusSchema,
   leadStatusSchema,
@@ -12,6 +13,7 @@ import {
 import { DIMENSION_ORDER } from "@scalevia/scoring";
 import {
   campaignStatusEnum,
+  crmStageKindEnum,
   dataStatusEnum,
   jobStageEnum,
   jobStatusEnum,
@@ -43,6 +45,9 @@ const mirrors = [
   ["job_stage", jobStageEnum, jobStageSchema],
   ["job_status", jobStatusEnum, jobStatusSchema],
   ["lead_status", leadStatusEnum, leadStatusSchema],
+  // The one enum whose value changes what a report means: `open` keeps a deal inside the pipeline total,
+  // `won` and `lost` end it. A fifth value would be silently neither.
+  ["crm_stage_kind", crmStageKindEnum, dealStageKindSchema],
 ] as const;
 
 describe("the column enums and the wire schemas", () => {

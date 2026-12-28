@@ -6,9 +6,11 @@ export * from "./company";
 export * from "./campaign";
 export * from "./job";
 export * from "./lead";
+export * from "./crm";
 
 import { businessContact, businessEntity } from "./company";
 import { researchCampaign, researchPlanVersion } from "./campaign";
+import { crmDeal, crmPipeline, crmStage } from "./crm";
 import { evidenceRecord } from "./evidence";
 import { researchJob, sourceQueryRun } from "./job";
 import { lead, leadScoreDimension, leadScoreReason, leadScoreVersion } from "./lead";
@@ -42,4 +44,7 @@ export const schema = {
   leadScoreVersion,
   leadScoreDimension,
   leadScoreReason,
+  crmPipeline,
+  crmStage,
+  crmDeal,
 };

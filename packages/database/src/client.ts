@@ -60,6 +60,8 @@ export const applyMigrations = async (
     "source_query_run",
     "lead",
     "lead_score_version",
+    "crm_pipeline",
+    "crm_deal",
   ],
 ): Promise<void> => {
   const lock = await handle.pool.connect();

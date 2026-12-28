@@ -58,6 +58,14 @@ export const leadStatusSchema = z.enum([
 export type LeadStatus = z.infer<typeof leadStatusSchema>;
 
 /**
+ * What a stage does to a deal's place in the numbers. `open` is everything a pipeline is still working
+ * on; `won` and `lost` are the two outcomes the win-rate and pipeline-value reports count, so a board can
+ * have many open stages and still have exactly one set of terminals.
+ */
+export const dealStageKindSchema = z.enum(["open", "won", "lost"]);
+export type DealStageKind = z.infer<typeof dealStageKindSchema>;
+
+/**
  * Ordered ladder. `provider_verified` is only reachable through a validation
  * provider response; nothing may jump to it from `syntax_valid`.
  */
