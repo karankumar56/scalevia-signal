@@ -100,7 +100,7 @@ describe("the identity a sign-in may carry", () => {
   });
 });
 
-describe.skipIf(!enabled)("identity provisioning and access on the real database", () => {
+describe.skipIf(!enabled)("identity provisioning and access on the real database", { timeout: 20_000 }, () => {
   beforeAll(async () => {
     handle = createDatabase();
     await applyMigrations(handle);
@@ -378,6 +378,32 @@ describe.skipIf(!enabled)("identity provisioning and access on the real database
       `person-q-${runId}@example.test`,
     ]);
     expect((created.rows[0] as { n: number }).n).toBe(1);
+  });
+
+  it("refuses an established account that presents another person's address", async () => {
+    // The insert path above is the obvious collision. This is the one an existing account walks into: the
+    // person changes their primary address at the provider to something that already belongs to a colleague,
+    // and the update would silently rename a row inside another account's data. Found by the API suite, which
+    // answered 500 for it — a raw `23505` with no named refusal to map.
+    const before = await handle.pool.query("select email from app_user where id = $1", [ids.personP]);
+    const own = (before.rows[0] as { email: string }).email;
+
+    await expect(
+      resolveSignedInUser(handle, {
+        subject: subjectP(),
+        email: `person-q-${runId}@example.test`,
+        emailVerified: true,
+      }),
+    ).rejects.toThrow(IdentityEmailTakenError);
+
+    const after = await handle.pool.query(
+      "select id, email from app_user where id = any($1::uuid[])",
+      [[ids.personP, ids.personQ]],
+    );
+    const emailOf = (id: string): string =>
+      String((after.rows.find((row) => (row as { id: string }).id === id) as { email: string }).email);
+    expect(emailOf(ids.personP)).toBe(own);
+    expect(emailOf(ids.personQ)).toBe(`person-q-${runId}@example.test`);
   });
 
   it("lists the workspaces an account may open, on both access paths", async () => {

@@ -1,8 +1,12 @@
 import { Module, type DynamicModule } from "@nestjs/common";
-import { APP_FILTER } from "@nestjs/core";
+import { APP_FILTER, APP_GUARD } from "@nestjs/core";
+import type { AccessTokenVerifier } from "@scalevia/auth";
+import type { Database } from "@scalevia/database";
 import type { ApiConfig } from "./config/api-config";
 import { ApiExceptionFilter } from "./http/api-exception.filter";
-import { APP_CONFIG, READINESS_PROBES, STARTED_AT } from "./http/tokens";
+import { APP_CONFIG, AUTH_VERIFIER, DATABASE_HANDLE, READINESS_PROBES, STARTED_AT } from "./http/tokens";
+import { AuthController } from "./auth/auth.controller";
+import { SessionGuard } from "./auth/session.guard";
 import { HealthController } from "./health/health.controller";
 import type { ReadinessProbe } from "./health/readiness";
 
@@ -10,6 +14,8 @@ export type AppModuleOptions = {
   readonly config: ApiConfig;
   readonly probes: readonly ReadinessProbe[];
   readonly startedAt: number;
+  readonly verifier: AccessTokenVerifier;
+  readonly database: Database;
 };
 
 /**
@@ -24,12 +30,18 @@ export class AppModule {
   static forRoot(options: AppModuleOptions): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController],
+      controllers: [HealthController, AuthController],
       providers: [
         { provide: APP_CONFIG, useValue: options.config },
         { provide: READINESS_PROBES, useValue: options.probes },
         { provide: STARTED_AT, useValue: options.startedAt },
+        { provide: AUTH_VERIFIER, useValue: options.verifier },
+        { provide: DATABASE_HANDLE, useValue: options.database },
         { provide: APP_FILTER, useValue: new ApiExceptionFilter() },
+        // Bound here rather than on each controller, because a guard nobody remembered to write is the
+        // common way an endpoint ends up public. `useClass` rather than `useValue` so its injected
+        // verifier and database come from this module's own providers.
+        { provide: APP_GUARD, useClass: SessionGuard },
       ],
     };
   }

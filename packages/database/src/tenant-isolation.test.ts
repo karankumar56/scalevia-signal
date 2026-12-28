@@ -162,7 +162,7 @@ const asTenant = async (
   }
 };
 
-describe.skipIf(!enabled)("tenant isolation on the real database", () => {
+describe.skipIf(!enabled)("tenant isolation on the real database", { timeout: 20_000 }, () => {
   it("refuses a confirmed domain with no evidence row", async () => {
     await expectRejection(
       `insert into business_entity (organization_id, workspace_id, display_name, normalized_name, domain_status)

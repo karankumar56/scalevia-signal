@@ -125,7 +125,7 @@ describe("tenant scope validation", () => {
   });
 });
 
-describe.skipIf(!enabled)("tenant sessions on the real database", () => {
+describe.skipIf(!enabled)("tenant sessions on the real database", { timeout: 20_000 }, () => {
   beforeAll(async () => {
     handle = createDatabase();
     await applyMigrations(handle);

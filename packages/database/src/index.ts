@@ -143,3 +143,14 @@ export {
   type PipelineRecord,
   type StageRecord,
 } from "./repositories/index";
+export {
+  findWorkspaceAccess,
+  IdentityAccountGoneError,
+  IdentityEmailTakenError,
+  listAccessibleWorkspaces,
+  resolveSignedInUser,
+  type ResolvedUser,
+  type UserStatus,
+  type VerifiedIdentity,
+  type WorkspaceAccess,
+} from "./repositories/index";

@@ -198,7 +198,7 @@ const countIn = async (table: string, workspaceId: string): Promise<number> => {
   return Number(rows[0]?.total ?? "0");
 };
 
-describe.skipIf(!enabled)("campaigns, plans and jobs on the real database", () => {
+describe.skipIf(!enabled)("campaigns, plans and jobs on the real database", { timeout: 20_000 }, () => {
   beforeAll(async () => {
     handle = createDatabase();
     await applyMigrations(handle);

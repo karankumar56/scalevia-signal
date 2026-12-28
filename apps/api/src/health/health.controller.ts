@@ -1,6 +1,7 @@
 import { Controller, Get, Header, Inject, Res } from "@nestjs/common";
 import type { ApiConfig } from "../config/api-config";
 import { APP_CONFIG, READINESS_PROBES, STARTED_AT } from "../http/tokens";
+import { Public } from "../auth/principal";
 import { runProbes, type ProbeCheck, type ReadinessProbe } from "./readiness";
 
 export type LiveStatus = {
@@ -18,6 +19,14 @@ export type ReadyStatus = {
 
 type ResponseLike = { status: (code: number) => { json: (body: unknown) => unknown } };
 
+/**
+ * The only public controller.
+ *
+ * Liveness and readiness are what a load balancer and an orchestrator poll, and neither can hold a session.
+ * Saying so here is safe precisely because the guard is global: everything added later is private until
+ * somebody writes this decorator, so a new health-like route cannot inherit openness by being nearby.
+ */
+@Public()
 @Controller()
 export class HealthController {
   constructor(

@@ -41,4 +41,18 @@ export {
   type RequestIdentity,
   type RequestWithId,
 } from "./http/request-context";
-export { APP_CONFIG, READINESS_PROBES, STARTED_AT } from "./http/tokens";
+export { APP_CONFIG, AUTH_VERIFIER, DATABASE_HANDLE, READINESS_PROBES, STARTED_AT } from "./http/tokens";
+export {
+  AuthController,
+  type MeResponse,
+  type WorkspaceEntry,
+  type WorkspaceListResponse,
+} from "./auth/auth.controller";
+export {
+  CurrentPrincipal,
+  isPublicHandler,
+  Public,
+  type Principal,
+  type RequestWithPrincipal,
+} from "./auth/principal";
+export { SessionGuard } from "./auth/session.guard";

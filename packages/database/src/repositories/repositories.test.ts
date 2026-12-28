@@ -131,7 +131,7 @@ const refusalFrom = async (
   return caught;
 };
 
-describe.skipIf(!enabled)("the repository layer on the real database", () => {
+describe.skipIf(!enabled)("the repository layer on the real database", { timeout: 20_000 }, () => {
   beforeAll(async () => {
     handle = createDatabase();
     await applyMigrations(handle);

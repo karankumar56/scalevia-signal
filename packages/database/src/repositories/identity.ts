@@ -120,6 +120,22 @@ const uniqueViolationOn = (error: unknown, constraint: string): boolean => {
   return candidate?.code === "23505" && candidate?.constraint === constraint;
 };
 
+/**
+ * Turns the address-collision violation into the named refusal, or rethrows.
+ *
+ * Both write paths need it: the insert collides when a newcomer claims a taken address, and the update
+ * collides when an established account presents one. Only the first was obvious to write, and a raw `23505`
+ * leaving this repository would surface as a 500 for what is a data conflict an administrator resolves.
+ *
+ * The annotation on the declaration is load-bearing, not decoration: TypeScript only treats a call as
+ * never-returning when the name carries an explicit type, so `(error: unknown): never =>` left every
+ * `updated`/`inserted` after the `try` reported TS2454 "used before being assigned".
+ */
+const refuseEmailCollision: (error: unknown) => never = (error) => {
+  if (uniqueViolationOn(error, "app_user_email_unique")) throw new IdentityEmailTakenError();
+  throw error;
+};
+
 type UserRow = {
   id: string;
   email: string;
@@ -169,23 +185,30 @@ export const resolveSignedInUser = async (
 
     if (found !== undefined) {
       if (found.deleted_at !== null) throw new IdentityAccountGoneError();
-      const updated = await session.query<UserRow>(
-        `update app_user
-            set email = $2,
-                status = case
-                  when status = 'pending_verification' and $3 then 'active'::user_status
-                  else status
-                end,
-                email_verified_at = case
-                  when email_verified_at is null and $3 then now()
-                  else email_verified_at
-                end,
-                last_sign_in_at = now(),
-                updated_at = now()
-          where id = $1 and deleted_at is null
-          returning id, email, status, email_verified_at, deleted_at`,
-        [found.id, email, identity.emailVerified],
-      );
+      let updated: UserRow[];
+      try {
+        updated = await session.query<UserRow>(
+          `update app_user
+              set email = $2,
+                  status = case
+                    when status = 'pending_verification' and $3 then 'active'::user_status
+                    else status
+                  end,
+                  email_verified_at = case
+                    when email_verified_at is null and $3 then now()
+                    else email_verified_at
+                  end,
+                  last_sign_in_at = now(),
+                  updated_at = now()
+            where id = $1 and deleted_at is null
+            returning id, email, status, email_verified_at, deleted_at`,
+          [found.id, email, identity.emailVerified],
+        );
+      } catch (error) {
+        // The account exists and the address does not belong to it. Nothing after this runs: the failure
+        // aborted the transaction, so a read-back would come back as `25P02` and be mistaken for no row.
+        refuseEmailCollision(error);
+      }
       const row = updated[0];
       if (row === undefined) throw new IdentityAccountGoneError();
       return toResolved(row, false);
@@ -207,8 +230,7 @@ export const resolveSignedInUser = async (
         [subject, email, identity.emailVerified],
       );
     } catch (error) {
-      if (uniqueViolationOn(error, "app_user_email_unique")) throw new IdentityEmailTakenError();
-      throw error;
+      refuseEmailCollision(error);
     }
 
     const fresh = inserted[0];

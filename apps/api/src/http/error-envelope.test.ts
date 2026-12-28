@@ -1,3 +1,4 @@
+import { AuthError, type AuthFailureCode } from "@scalevia/auth";
 import { TenantScopeError } from "@scalevia/database";
 import {
   BadRequestException,
@@ -16,6 +17,19 @@ const REQUEST_ID = "req-7f3a91";
 
 const bodyText = (error: unknown): string =>
   JSON.stringify(toErrorEnvelope(error, REQUEST_ID).body);
+
+/** One row per direction a refusal can point: 401 clears the session, 503 keeps it and backs off. */
+const authCases: readonly {
+  code: AuthFailureCode;
+  status: number;
+  errorCode: string;
+  retryable: boolean;
+}[] = [
+  { code: "token_expired", status: 401, errorCode: "unauthorized", retryable: false },
+  { code: "token_signature", status: 401, errorCode: "unauthorized", retryable: false },
+  { code: "key_unavailable", status: 503, errorCode: "unavailable", retryable: true },
+  { code: "identity_provider_unreachable", status: 503, errorCode: "unavailable", retryable: true },
+];
 
 describe("error envelope", () => {
   it("answers every shape with the same top level keys", () => {
@@ -44,6 +58,33 @@ describe("error envelope", () => {
     expect(body.error.retryable).toBe(false);
     expect(body.error.message).not.toContain("migration");
     expect(body.error.message).not.toContain("scalevia_app");
+  });
+
+  // AuthError carries its own status, so the generic status-carrying path below would already produce the
+  // right number. These three assertions are about what that path would lose: the provider's code, the
+  // distinction between "sign in again" and "back off", and the guarantee that the token itself never appears.
+  it.each(authCases)("maps a $code refusal to $status with the retry instruction intact", ({
+    code,
+    status,
+    errorCode,
+    retryable,
+  }) => {
+    const { status: actual, body } = toErrorEnvelope(
+      new AuthError(code, "The access token has expired. Sign in again."),
+      REQUEST_ID,
+    );
+    expect(actual).toBe(status);
+    expect(body.error.code).toBe(errorCode);
+    expect(body.error.retryable).toBe(retryable);
+    expect(body.error.details).toEqual([{ path: "authorization", issue: code }]);
+    expect(body.error.message).toBe("The access token has expired. Sign in again.");
+  });
+
+  it("keeps a JWT out of an auth refusal it is asked to publish", () => {
+    const token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop";
+    const text = bodyText(new AuthError("token_signature", `Rejected ${token}`));
+    expect(text).not.toContain("abcdefghijklmnop");
+    expect(text).toContain("[redacted]");
   });
 
   it("keeps the client-facing text of a 4xx exception", () => {

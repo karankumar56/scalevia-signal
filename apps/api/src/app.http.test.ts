@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApiApp } from "./bootstrap";
 import { loadApiConfig, type ApiConfig } from "./config/api-config";
 import type { ReadinessProbe } from "./health/readiness";
+import { refusingDatabase, testVerifier } from "./test-support";
 
 /**
  * The API over real HTTP.
@@ -77,7 +78,14 @@ const boot = async (
   probes: readonly ReadinessProbe[],
   overrides?: Partial<Record<string, string>>,
 ): Promise<{ app: BootedApp; base: string; port: number }> => {
-  const app = await createApiApp({ config: testConfig(overrides), probes });
+  const app = await createApiApp({
+    config: testConfig(overrides),
+    probes,
+    verifier: testVerifier(),
+    // Every route this suite hits is public or rejected before routing, so nothing here may query. The
+    // handle refuses to; a 500 anywhere below is that refusal showing up.
+    database: refusingDatabase().database,
+  });
   await app.listen(0, "127.0.0.1");
   const base = await app.getUrl();
   return { app, base, port: Number(new URL(base).port) };
@@ -230,6 +238,13 @@ describe.skipIf(!liveDatabase)("api readiness against the real database", () => 
 
   beforeAll(async () => {
     database = createDatabase();
+    // Warm the pool before asking `/ready` about it. The probe answers in 2s or reports `timeout`, and
+    // acquiring the *first* connection to the Mumbai pooler can take longer than that while eight live
+    // suites are holding theirs — so without this line the test asserts how busy the pooler is instead of
+    // what it claims to: that the API reports ready when the database answers. The hook budget (60s) is
+    // where that waiting belongs; if the database is genuinely unreachable, this call fails here with the
+    // connection error rather than below as a 503.
+    await probeDatabase(database);
     const booted = await boot([{ name: "database", check: () => probeDatabase(database) }]);
     app = booted.app;
     base = booted.base;
@@ -246,7 +261,7 @@ describe.skipIf(!liveDatabase)("api readiness against the real database", () => 
       status: string;
       checks: { name: string; ok: boolean; durationMs: number }[];
     };
-    expect(response.status).toBe(200);
+    expect(response.status, `readiness answered ${JSON.stringify(body)}`).toBe(200);
     expect(body.status).toBe("ok");
     expect(body.checks[0]?.name).toBe("database");
     expect(body.checks[0]?.ok).toBe(true);

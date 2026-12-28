@@ -1,3 +1,4 @@
+import { AuthError } from "@scalevia/auth";
 import { TenantScopeError } from "@scalevia/database";
 
 export type ErrorCode =
@@ -170,6 +171,20 @@ const issuesFrom = (error: Zodish): readonly FieldProblem[] | undefined => {
 export const toErrorEnvelope = (error: unknown, requestId: string): { status: number; body: ErrorEnvelope } => {
   if (error instanceof TenantScopeError) {
     return envelope(400, "tenant_scope_invalid", "The tenant scope for this request is not valid.", requestId);
+  }
+
+  // Handled before the generic status-carrying path below, which would otherwise produce the same status and
+  // the same message but lose the refusal code. That code is the difference the client acts on: `token_expired`
+  // means sign in again, `key_unavailable` means keep the session and back off, and both arrive as a number
+  // that looks identical in a log.
+  if (error instanceof AuthError) {
+    return envelope(
+      error.status,
+      error.status === 503 ? "unavailable" : "unauthorized",
+      redact(error.message),
+      requestId,
+      [{ path: "authorization", issue: error.code }],
+    );
   }
 
   if (isJsonParseFailure(error)) {
