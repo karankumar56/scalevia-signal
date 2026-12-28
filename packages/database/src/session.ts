@@ -42,6 +42,16 @@ export const assertTenantScope = (scope: TenantScope): void => {
       );
     }
   }
+  if (scope.userId !== undefined) {
+    const value: unknown = scope.userId;
+    if (typeof value !== "string" || !UUID_PATTERN.test(value)) {
+      throw new TenantScopeError(
+        "userId must be a UUID or absent before opening a tenant session. The identity-keyed policies " +
+          "from migration 0008 read a claim they cannot cast as NULL, which turns a broken authorisation " +
+          "into an empty page that looks like a tenant with nothing in it.",
+      );
+    }
+  }
 };
 
 /** A transaction bound to one tenant. The underlying client is deliberately not exposed. */
@@ -88,6 +98,9 @@ export class TenantCommitRefusedError extends Error {
  * connection that kept a tenant claim would hand the next borrower someone else's data, which is the
  * failure this function exists to make structurally impossible rather than merely unlikely.
  *
+ * The identity claim is always written — an empty string when the caller has no user — so "nobody is
+ * acting" is a fact this session established rather than a value the connection happened to be left with.
+ *
  * Do not nest these. An inner call checks out a second connection, so concurrency at or above the pool
  * limit would block until the outer transaction finishes.
  *
@@ -102,6 +115,7 @@ export const withTenantSession = async <T>(
   body: (session: TenantSession) => Promise<T>,
 ): Promise<T> => {
   assertTenantScope(scope);
+  const claimedUserId = scope.userId ?? "";
 
   const client = await handle.pool.connect();
   let transactionOpen = false;
@@ -131,28 +145,33 @@ export const withTenantSession = async <T>(
     // module literal, not caller input; everything tenant-supplied goes through $n below.
     await client.query(`set local role ${TENANT_ROLE}`);
     await client.query(
-      "select set_config('app.organization_id', $1, true), set_config('app.workspace_id', $2, true)",
-      [scope.organizationId, scope.workspaceId],
+      "select set_config('app.organization_id', $1, true), set_config('app.workspace_id', $2, true), " +
+        "set_config('app.user_id', $3, true)",
+      [scope.organizationId, scope.workspaceId, claimedUserId],
     );
 
     const claims = await client.query<{
       login: string;
       organization_id: string | null;
       workspace_id: string | null;
+      user_id: string | null;
     }>(
       "select current_user as login, current_setting('app.organization_id', true) as organization_id, " +
-        "current_setting('app.workspace_id', true) as workspace_id",
+        "current_setting('app.workspace_id', true) as workspace_id, " +
+        "current_setting('app.user_id', true) as user_id",
     );
     const claim = claims.rows[0];
     if (
       claim === undefined ||
       claim.login !== TENANT_ROLE ||
       claim.organization_id !== scope.organizationId ||
-      claim.workspace_id !== scope.workspaceId
+      claim.workspace_id !== scope.workspaceId ||
+      (claim.user_id ?? "") !== claimedUserId
     ) {
       throw new TenantScopeError(
         `The server did not honour the tenant scope (login=${String(claim?.login)} ` +
-          `organization=${String(claim?.organization_id)} workspace=${String(claim?.workspace_id)}). ` +
+          `organization=${String(claim?.organization_id)} workspace=${String(claim?.workspace_id)} ` +
+          `user=${String(claim?.user_id)}). ` +
           "Queries would be filtered against a scope nobody chose, so the session is refused. Apply " +
           "migration 0001 and confirm the connecting role is a member of scalevia_app.",
       );
@@ -207,6 +226,89 @@ export const withTenantSession = async <T>(
       } catch (rollbackError) {
         // The original failure is the actionable one, so it is what gets thrown. Passing the rollback
         // error to release() makes the pool destroy the connection instead of reusing it.
+        damagedBy = rollbackError instanceof Error ? rollbackError : new Error(String(rollbackError));
+      }
+    }
+    throw error;
+  } finally {
+    ended = true;
+    client.release(damagedBy);
+  }
+};
+
+/** A transaction on the connecting role, which owns the tables and is therefore not filtered by policy. */
+export type PrivilegedSession = {
+  query: <Row extends QueryResultRow = QueryResultRow>(
+    sql: string,
+    params?: readonly unknown[],
+  ) => Promise<Row[]>;
+  execute: (sql: string, params?: readonly unknown[]) => Promise<number>;
+};
+
+/**
+ * Runs `body` in one transaction as the owning role — no `SET ROLE`, so no row-level security.
+ *
+ * Two kinds of work legitimately need this, and both are stated in the migration that made the restricted
+ * role: turning a verified identity into an `app_user` row, which happens before any tenant has been
+ * chosen, and erasing an account afterwards. Everything a tenant *owns* goes through
+ * {@link withTenantSession} instead, so "it skipped the policies" is only ever true of a query that has no
+ * tenant to be scoped to. That is why the actor here is a verified identity resolved by the caller rather
+ * than an id read from a request: this connection can read any row in the database.
+ *
+ * The `COMMIT`-tag check is repeated rather than shared with the tenant path. A privileged write that
+ * quietly vanished is the worse of the two failures, because no policy would ever complain about it.
+ */
+export const withPrivilegedTransaction = async <T>(
+  handle: Database,
+  body: (session: PrivilegedSession) => Promise<T>,
+): Promise<T> => {
+  const client = await handle.pool.connect();
+  let transactionOpen = false;
+  let ended = false;
+  let damagedBy: Error | undefined;
+
+  const statement = async <Row extends QueryResultRow>(
+    sql: string,
+    params?: readonly unknown[],
+  ): Promise<{ rows: Row[]; rowCount: number | null }> => {
+    if (ended) {
+      throw new TenantScopeError(
+        "This privileged session is already closed, so the statement would run with no transaction.",
+      );
+    }
+    const result = await client.query<Row>(sql, params === undefined ? [] : [...params]);
+    return { rows: result.rows, rowCount: result.rowCount };
+  };
+
+  try {
+    await client.query("begin");
+    transactionOpen = true;
+    const session: PrivilegedSession = {
+      query: async <Row extends QueryResultRow = QueryResultRow>(
+        sql: string,
+        params?: readonly unknown[],
+      ): Promise<Row[]> => (await statement<Row>(sql, params)).rows,
+      execute: async (sql: string, params?: readonly unknown[]): Promise<number> =>
+        (await statement(sql, params)).rowCount ?? 0,
+    };
+
+    const outcome = await body(session);
+    ended = true;
+    const settled = await client.query("commit");
+    if (settled.command !== "COMMIT") {
+      throw new TenantCommitRefusedError(
+        "the privileged work was not stored: PostgreSQL answered COMMIT with " +
+          `${settled.command}, which means the transaction had already aborted. Let the rejected write ` +
+          "propagate out of the body instead of catching it here.",
+      );
+    }
+    return outcome;
+  } catch (error) {
+    ended = true;
+    if (transactionOpen) {
+      try {
+        await client.query("rollback");
+      } catch (rollbackError) {
         damagedBy = rollbackError instanceof Error ? rollbackError : new Error(String(rollbackError));
       }
     }

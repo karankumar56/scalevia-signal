@@ -37,8 +37,10 @@ export {
   TENANT_ROLE,
   TenantCommitRefusedError,
   TenantScopeError,
+  withPrivilegedTransaction,
   withTenantSession,
   type AttemptOutcome,
+  type PrivilegedSession,
   type TenantSession,
 } from "./session";
 export {

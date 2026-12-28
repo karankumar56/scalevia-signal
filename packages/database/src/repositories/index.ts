@@ -80,6 +80,17 @@ export {
   type ScoreWeights,
 } from "./leads";
 export {
+  IdentityAccountGoneError,
+  IdentityEmailTakenError,
+  findWorkspaceAccess,
+  listAccessibleWorkspaces,
+  resolveSignedInUser,
+  type UserStatus,
+  type ResolvedUser,
+  type VerifiedIdentity,
+  type WorkspaceAccess,
+} from "./identity";
+export {
   addStage,
   archivePipeline,
   createPipeline,

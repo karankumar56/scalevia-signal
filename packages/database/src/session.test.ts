@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { asOrganizationId, asWorkspaceId, type TenantScope } from "@scalevia/shared";
+import { asOrganizationId, asUserId, asWorkspaceId, type TenantScope } from "@scalevia/shared";
 import { applyMigrations, closeDatabase, createDatabase, type Database } from "./client";
 import {
   assertTenantScope,
@@ -30,6 +30,8 @@ const runId = randomUUID().slice(0, 8);
 let handle: Database;
 
 const tenants = { orgC: "", wsC: "", orgD: "", wsD: "" };
+/** Hoisted because the claim-carryover test has to name the identity it put into the session. */
+const userC = randomUUID();
 const createdEvidence: string[] = [];
 const createdUsers: string[] = [];
 const createdWorkspaces: string[] = [];
@@ -47,6 +49,8 @@ const scopeD = (): TenantScope => ({
   organizationId: asOrganizationId(tenants.orgD),
   workspaceId: asWorkspaceId(tenants.wsD),
 });
+/** The same scope with an identity attached, for proving the third claim behaves like the other two. */
+const scopeCAs = (): TenantScope => ({ ...scopeC(), userId: asUserId(userC) });
 
 const evidenceInsert =
   `insert into evidence_record
@@ -101,6 +105,24 @@ describe("tenant scope validation", () => {
   it("refuses the opaque-but-not-UUID form the shared brand would allow", () => {
     expect(() => assertTenantScope(scopeOf("user_acme_1", "user_acme_1"))).toThrow(TenantScopeError);
   });
+
+  it("refuses an identity claim that is not a UUID, while an absent one stays legal", () => {
+    // Migration 0008 keys the membership policies on this claim. A caller-chosen string reaching
+    // set_config would turn a broken authorisation into a session that reads somebody else's access map.
+    expect(() =>
+      assertTenantScope({
+        ...scopeOf(randomUUID(), randomUUID()),
+        userId: "user_acme_1",
+      } as unknown as TenantScope),
+    ).toThrow(/userId/);
+    expect(() =>
+      assertTenantScope({
+        organizationId: asOrganizationId(randomUUID()),
+        workspaceId: asWorkspaceId(randomUUID()),
+        userId: asUserId(randomUUID()),
+      }),
+    ).not.toThrow();
+  });
 });
 
 describe.skipIf(!enabled)("tenant sessions on the real database", () => {
@@ -112,7 +134,6 @@ describe.skipIf(!enabled)("tenant sessions on the real database", () => {
     tenants.wsC = randomUUID();
     tenants.orgD = randomUUID();
     tenants.wsD = randomUUID();
-    const userC = randomUUID();
     createdOrganizations.push(tenants.orgC, tenants.orgD);
     createdWorkspaces.push(tenants.wsC, tenants.wsD);
     createdUsers.push(userC);
@@ -274,7 +295,7 @@ describe.skipIf(!enabled)("tenant sessions on the real database", () => {
   });
 
   it("does not carry a tenant claim into the next borrower of the connection", async () => {
-    await withTenantSession(handle, scopeC(), async (session) => {
+    await withTenantSession(handle, scopeCAs(), async (session) => {
       await addEvidenceThroughSession(session, "leak-probe", `Leak probe ${runId}`);
     });
 
@@ -283,17 +304,48 @@ describe.skipIf(!enabled)("tenant sessions on the real database", () => {
     for (let attempt = 0; attempt < handle.config.poolMax + 2; attempt += 1) {
       const client = await handle.pool.connect();
       try {
-        const { rows } = await client.query<{ login: string; org: string | null; ws: string | null }>(
+        const { rows } = await client.query<{
+          login: string;
+          org: string | null;
+          ws: string | null;
+          user: string | null;
+        }>(
           "select current_user as login, current_setting('app.organization_id', true) as org, " +
-            "current_setting('app.workspace_id', true) as ws",
+            "current_setting('app.workspace_id', true) as ws, " +
+            "current_setting('app.user_id', true) as user",
         );
         const state = rows[0];
         expect(state?.org ?? "").not.toBe(tenants.orgC);
         expect(state?.ws ?? "").not.toBe(tenants.wsC);
+        // A leaked identity claim is worse than a leaked tenant: the membership policies from migration
+        // 0008 are keyed on it alone, so the next borrower would read a stranger's access map.
+        expect(state?.user ?? "").not.toBe(userC);
         expect(state?.login).not.toBe(TENANT_ROLE);
       } finally {
         client.release();
       }
     }
+  });
+
+  it("settles the identity claim to an empty string when the caller has none", async () => {
+    // A worker session has no user. `current_user_id()` must read NULL rather than inherit whatever the
+    // provider's role settings or a previous statement established, or the identity policies would widen.
+    const view = await withTenantSession(handle, scopeC(), (session) =>
+      session.query<{ user: string | null; resolved: string | null }>(
+        "select current_setting('app.user_id', true) as user, " +
+          "public.current_user_id()::text as resolved",
+      ),
+    );
+    expect(view[0]?.user).toBe("");
+    expect(view[0]?.resolved).toBeNull();
+
+    const claimed = await withTenantSession(handle, scopeCAs(), (session) =>
+      session.query<{ user: string | null; resolved: string | null }>(
+        "select current_setting('app.user_id', true) as user, " +
+          "public.current_user_id()::text as resolved",
+      ),
+    );
+    expect(claimed[0]?.user).toBe(userC);
+    expect(claimed[0]?.resolved).toBe(userC);
   });
 });

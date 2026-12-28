@@ -50,4 +50,15 @@ export const asEvidenceId = (raw: string): EvidenceId => parse("EvidenceId", raw
 export interface TenantScope {
   readonly organizationId: OrganizationId;
   readonly workspaceId: WorkspaceId;
+  /**
+   * The verified person behind the request, when there is one. Both tenant ids are PostgreSQL `uuid`
+   * columns, so this is a UUID rather than any opaque id a provider might hand out: an `app_user.id` is
+   * minted here, and a claim that cannot be cast is a claim that silently matches no row.
+   *
+   * A queued job has no user, so the field is absent rather than a placeholder: the identity-keyed
+   * row-level-security policies are false without it, which is the fail-closed direction. When present it
+   * comes from a token the identity layer verified — never from an id a caller supplied, because a scope
+   * whose actor is chosen by the actor is not a scope.
+   */
+  readonly userId?: UserId | undefined;
 }

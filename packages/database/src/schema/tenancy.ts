@@ -76,11 +76,17 @@ export const tenantScopeKey = (name: string, columns: [AnyPgColumn, AnyPgColumn]
     .onDelete("restrict");
 
 /**
- * A person, as the application sees them. There is deliberately no password, verifier
- * or provider-token column: the identity provider decision is still open, and
- * `identitySubject` is the opaque identifier any OIDC-compatible provider returns.
- * Storing a secret here would contradict the specification's rule against inventing
- * custom password handling.
+ * A person, as the application sees them. There is deliberately no password, verifier or
+ * provider-token column: `identitySubject` is the opaque identifier the identity provider
+ * issues — a GoTrue subject since that decision was made on 2026-12-28, and whatever any
+ * other OIDC-compatible provider returns if this is ever re-pointed. Storing credential
+ * material here would contradict the specification's rule against inventing password
+ * handling; it would also make this the one table worth stealing.
+ *
+ * `email` is a copy of what the provider asserted at the last sign-in, kept so records can
+ * name a person. It is not the key that resolves an account: an address can be released and
+ * re-registered by someone else, and treating it as an identity would hand that person the
+ * previous owner's companies, leads and history.
  */
 export const appUser = pgTable("app_user", {
   id: uuid("id").primaryKey().defaultRandom(),
