@@ -50,7 +50,15 @@ const MIGRATION_LOCK_KEY = 72_650_716;
 
 export const applyMigrations = async (
   handle: Database,
-  expectedTables: readonly string[] = ["organization", "workspace", "evidence_record"],
+  expectedTables: readonly string[] = [
+    "organization",
+    "workspace",
+    "evidence_record",
+    "research_campaign",
+    "research_plan_version",
+    "research_job",
+    "source_query_run",
+  ],
 ): Promise<void> => {
   const lock = await handle.pool.connect();
   try {

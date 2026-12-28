@@ -55,9 +55,16 @@ The layer under the API: how a research result becomes a row, and what happens w
 | A rejected write ends the session | `withTenantSession` will not call an aborted transaction a commit | Measured: PostgreSQL answers `COMMIT` after an abort with the tag `ROLLBACK` and **no error**. Without the check, the caller stores nothing and reports success |
 | Tolerating one refusal takes a savepoint | `session.attempt()` in `session.ts` | The pipeline has to move on after a dedup collision. Catching the error by hand trips the rule above, which is why the helper exists and why it only swallows a classified refusal |
 | An unclassified check constraint cannot be added quietly | the live suite compares `pg_constraint` against `KNOWN_CONSTRAINT_NAMES` | A migration that adds a rule nobody named would otherwise reach a user as a 500 |
+| Budget, approval and explanation are the table's business | `campaign_spend_requires_approval`, `campaign_spent_within_budget`, `campaign_shortfall_explained`, `research_job_incomplete_explained` | The worker that overruns a budget or reports a search that never ran is code nobody is reviewing at the time; the row is |
+| A rule that must survive an absent value says so in its expression | `stated()` in `schema/common.ts` | Measured on the live server: a `CHECK` is satisfied unless its expression is FALSE, and `length(trim(NULL)) > 0` is NULL. Three campaign and job rules were silently void until the suite proved it |
+| Timestamp ordering forgives 60 seconds of drift | `clockSkew` in `schema/common.ts` | The API stamps `queued_at`, a worker stamps `started_at`, and they are different machines. A strict comparison refuses legitimate writes on NTP drift while still refusing hours of nonsense |
+| An approved plan is a row, never a column | `research_plan_version`, unique on `(campaign_id, version)` | "What did the user actually agree to?" has to be answerable after the campaign ran, including against a plan that was later replaced |
+| Approval is a compare-and-set | `approveCampaign` updates both rows conditionally and throws `CampaignNotApprovableError` | Two people approving at once must not both land, and the loser has to find out rather than quietly rewrite who approved |
+| A redelivered queue message cannot double-charge | unique `(workspace_id, campaign_id, idempotency_key, attempt)` on `research_job` | BullMQ redelivers after a crash. Without the key, the retry is a second paid provider call and a second copy of every lead |
+| What was searched cannot be rewritten | `source_query_run` has insert and read policies only, and `scalevia_app` holds no `UPDATE` or `DELETE` grant | The table is the account of what went out. An editable result count is a falsifiable one; a correction is a new row |
 | Migrations run before the test files, not inside them | `tooling/vitest-database-setup.ts` | `pg_advisory_lock` taken while holding one of five pooled connections made unrelated suites time out with no shared state |
 
-Not built yet: the campaign, job, lead and CRM tables, and any read that pages.
+Not built yet: the lead and CRM tables, and any read that pages.
 
 ## Package boundaries
 

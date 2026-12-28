@@ -42,6 +42,50 @@ export type ConstraintReason =
   | "evidence_from_another_workspace"
   | "parent_company_missing"
   | "company_missing"
+  | "campaign_missing"
+  | "job_missing"
+  | "approver_missing"
+  // Campaign budget and approval, which are the specification's spend controls.
+  | "campaign_name_blank"
+  | "target_count_not_positive"
+  | "negative_count"
+  | "currency_not_iso"
+  | "budget_cap_not_positive"
+  | "budget_exceeded"
+  | "approval_unattributed"
+  | "spend_without_approval"
+  | "started_before_approved"
+  | "started_before_created"
+  | "started_before_queued"
+  | "completion_without_end_date"
+  | "shortfall_unexplained"
+  // A plan is what the user approved, so its shape is a rule rather than a preference.
+  | "plan_summary_blank"
+  | "plan_without_queries"
+  | "blank_query_in_plan"
+  | "too_many_queries"
+  | "limit_not_positive"
+  | "iteration_limit_exceeded"
+  | "estimate_bounds_reversed"
+  | "version_not_positive"
+  | "duplicate_plan_version"
+  // Job records, which are the only account of what a worker claims to have done.
+  | "attempt_not_positive"
+  | "idempotency_key_blank"
+  | "duplicate_job_attempt"
+  | "progress_exceeds_total"
+  | "job_state_time_mismatch"
+  | "job_not_started"
+  | "failure_unexplained"
+  | "finished_before_start"
+  // The searched-or-not record.
+  | "connector_id_blank"
+  | "query_text_blank"
+  | "missing_result_count"
+  | "results_for_unexecuted_search"
+  | "refusal_unexplained"
+  /** A value longer than its column allows; the field names which one. */
+  | "value_too_long"
   /**
    * A write the security rules refused. `42501` is also what a missing table grant reports, so this token
    * covers both: the caller's action is the same and the difference is a deployment fault, not a data rule.
@@ -84,12 +128,73 @@ const CHECK_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
   business_contact_confirmed_needs_evidence: { reason: "confirmed_claim_needs_evidence", field: "evidenceId" },
   business_contact_absent_has_no_value: { reason: "absent_claim_keeps_a_value", field: "dataStatus" },
   business_contact_kind_allowed: { reason: "contact_kind_not_allowed", field: "kind" },
+
+  // Campaign: the budget and approval controls. A caller that hits one of these is trying to start,
+  // report or spend against a campaign that nobody authorised, so each names the field to fix.
+  campaign_name_not_blank: { reason: "campaign_name_blank", field: "name" },
+  campaign_name_within_cap: { reason: "value_too_long", field: "name" },
+  campaign_requested_count_positive: { reason: "target_count_not_positive", field: "requestedCount" },
+  campaign_qualified_count_non_negative: { reason: "negative_count", field: "qualifiedCount" },
+  campaign_budget_currency_iso: { reason: "currency_not_iso", field: "budgetCurrency" },
+  campaign_budget_cap_positive: { reason: "budget_cap_not_positive", field: "budgetCapMinorUnits" },
+  campaign_spent_non_negative: { reason: "negative_count", field: "spentMinorUnits" },
+  campaign_spent_within_budget: { reason: "budget_exceeded", field: "spentMinorUnits" },
+  campaign_approval_attributed: { reason: "approval_unattributed", field: "approvedByUserId" },
+  campaign_executing_states_require_approval: { reason: "spend_without_approval", field: "status" },
+  campaign_spend_requires_approval: { reason: "spend_without_approval", field: "approvedAt" },
+  campaign_approved_before_start: { reason: "started_before_approved", field: "startedAt" },
+  campaign_completion_matches_end_date: { reason: "completion_without_end_date", field: "completedAt" },
+  campaign_started_after_creation: { reason: "started_before_created", field: "startedAt" },
+  campaign_shortfall_explained: { reason: "shortfall_unexplained", field: "shortfallReason" },
+  campaign_shortfall_within_cap: { reason: "value_too_long", field: "shortfallReason" },
+
+  // Plan versions.
+  research_plan_version_positive: { reason: "version_not_positive", field: "version" },
+  research_plan_summary_not_blank: { reason: "plan_summary_blank", field: "summary" },
+  research_plan_summary_within_cap: { reason: "value_too_long", field: "summary" },
+  research_plan_has_queries: { reason: "plan_without_queries", field: "searchQueries" },
+  research_plan_no_blank_query: { reason: "blank_query_in_plan", field: "searchQueries" },
+  research_plan_query_count_within_limit: { reason: "too_many_queries", field: "searchQueries" },
+  research_plan_max_companies_positive: { reason: "limit_not_positive", field: "maxCompanies" },
+  research_plan_max_pages_positive: { reason: "limit_not_positive", field: "maxPages" },
+  research_plan_iterations_capped: { reason: "iteration_limit_exceeded", field: "maxIterations" },
+  research_plan_estimate_currency_iso: { reason: "currency_not_iso", field: "estimatedCurrency" },
+  research_plan_estimate_non_negative: { reason: "negative_count", field: "estimatedLowMinorUnits" },
+  research_plan_estimate_ordered: { reason: "estimate_bounds_reversed", field: "estimatedCapMinorUnits" },
+  research_plan_approval_attributed: { reason: "approval_unattributed", field: "approvedByUserId" },
+
+  // Jobs.
+  research_job_attempt_positive: { reason: "attempt_not_positive", field: "attempt" },
+  research_job_idempotency_key_not_blank: { reason: "idempotency_key_blank", field: "idempotencyKey" },
+  research_job_message_within_cap: { reason: "value_too_long", field: "message" },
+  research_job_error_within_cap: { reason: "value_too_long", field: "error" },
+  research_job_processed_non_negative: { reason: "negative_count", field: "processed" },
+  research_job_total_non_negative: { reason: "negative_count", field: "total" },
+  research_job_processed_within_total: { reason: "progress_exceeds_total", field: "processed" },
+  research_job_finished_matches_state: { reason: "job_state_time_mismatch", field: "finishedAt" },
+  research_job_started_when_not_queued: { reason: "job_not_started", field: "startedAt" },
+  research_job_incomplete_explained: { reason: "failure_unexplained", field: "error" },
+  research_job_finished_after_start: { reason: "finished_before_start", field: "finishedAt" },
+  research_job_queued_before_start: { reason: "started_before_queued", field: "startedAt" },
+
+  // What was actually sent to a source.
+  query_run_connector_not_blank: { reason: "connector_id_blank", field: "connectorId" },
+  query_run_text_not_blank: { reason: "query_text_blank", field: "queryText" },
+  query_run_text_within_cap: { reason: "value_too_long", field: "queryText" },
+  query_run_results_non_negative: { reason: "negative_count", field: "resultsCount" },
+  query_run_executed_has_count: { reason: "missing_result_count", field: "resultsCount" },
+  query_run_unexecuted_has_no_count: { reason: "results_for_unexecuted_search", field: "resultsCount" },
+  query_run_refusal_explained: { reason: "refusal_unexplained", field: "reason" },
+  query_run_reason_within_cap: { reason: "value_too_long", field: "reason" },
 };
 
 const UNIQUE_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
   business_entity_domain_within_workspace: { reason: "duplicate_domain_in_workspace", field: "domainKey" },
   workspace_slug_within_organization: { reason: "duplicate_slug_in_organization", field: "slug" },
   workspace_one_default_per_organization: { reason: "duplicate_default_workspace", field: "isDefault" },
+  research_plan_version_within_campaign: { reason: "duplicate_plan_version", field: "version" },
+  // A replayed message at the same attempt, which is what the key exists to catch.
+  research_job_idempotency_within_campaign: { reason: "duplicate_job_attempt", field: "idempotencyKey" },
 };
 
 /**
@@ -104,6 +209,16 @@ const FOREIGN_KEY_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
   business_contact_evidence_fk: { reason: "evidence_from_another_workspace", field: "evidenceId" },
   business_entity_parent_fk: { reason: "parent_company_missing", field: "parentId" },
   business_contact_entity_fk: { reason: "company_missing", field: "entityId" },
+  research_campaign_scope_fk: { reason: "tenant_scope_mismatch" },
+  research_plan_version_scope_fk: { reason: "tenant_scope_mismatch" },
+  research_job_scope_fk: { reason: "tenant_scope_mismatch" },
+  source_query_run_scope_fk: { reason: "tenant_scope_mismatch" },
+  research_campaign_approver_fk: { reason: "approver_missing", field: "approvedByUserId" },
+  research_plan_version_approver_fk: { reason: "approver_missing", field: "approvedByUserId" },
+  research_plan_version_campaign_fk: { reason: "campaign_missing", field: "campaignId" },
+  research_job_campaign_fk: { reason: "campaign_missing", field: "campaignId" },
+  source_query_run_campaign_fk: { reason: "campaign_missing", field: "campaignId" },
+  source_query_run_job_fk: { reason: "job_missing", field: "jobId" },
 };
 
 const problemFor = (code: string, constraint: string): ConstraintProblem | undefined => {

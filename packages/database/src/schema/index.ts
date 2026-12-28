@@ -3,9 +3,13 @@ export * from "./common";
 export * from "./tenancy";
 export * from "./evidence";
 export * from "./company";
+export * from "./campaign";
+export * from "./job";
 
 import { businessContact, businessEntity } from "./company";
+import { researchCampaign, researchPlanVersion } from "./campaign";
 import { evidenceRecord } from "./evidence";
+import { researchJob, sourceQueryRun } from "./job";
 import {
   appUser,
   auditEvent,
@@ -28,4 +32,8 @@ export const schema = {
   evidenceRecord,
   businessEntity,
   businessContact,
+  researchCampaign,
+  researchPlanVersion,
+  researchJob,
+  sourceQueryRun,
 };

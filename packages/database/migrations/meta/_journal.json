@@ -15,6 +15,20 @@
       "when": 1798207218474,
       "tag": "0001_row_level_security",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798443212820,
+      "tag": "0002_campaigns_plans_and_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798443252820,
+      "tag": "0003_execution_row_level_security",
+      "breakpoints": true
     }
   ]
 }

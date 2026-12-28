@@ -9,6 +9,8 @@ export type WorkspaceId = Brand<string, "WorkspaceId">;
 export type UserId = Brand<string, "UserId">;
 export type CampaignId = Brand<string, "CampaignId">;
 export type JobId = Brand<string, "JobId">;
+export type PlanVersionId = Brand<string, "PlanVersionId">;
+export type QueryRunId = Brand<string, "QueryRunId">;
 export type CompanyId = Brand<string, "CompanyId">;
 export type ContactId = Brand<string, "ContactId">;
 export type LeadId = Brand<string, "LeadId">;
@@ -28,6 +30,8 @@ export const asWorkspaceId = (raw: string): WorkspaceId => parse("WorkspaceId", 
 export const asUserId = (raw: string): UserId => parse("UserId", raw);
 export const asCampaignId = (raw: string): CampaignId => parse("CampaignId", raw);
 export const asJobId = (raw: string): JobId => parse("JobId", raw);
+export const asPlanVersionId = (raw: string): PlanVersionId => parse("PlanVersionId", raw);
+export const asQueryRunId = (raw: string): QueryRunId => parse("QueryRunId", raw);
 export const asCompanyId = (raw: string): CompanyId => parse("CompanyId", raw);
 export const asContactId = (raw: string): ContactId => parse("ContactId", raw);
 export const asLeadId = (raw: string): LeadId => parse("LeadId", raw);

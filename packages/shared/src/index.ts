@@ -28,6 +28,8 @@ export type {
   JobId,
   LeadId,
   OrganizationId,
+  PlanVersionId,
+  QueryRunId,
   TenantScope,
   UserId,
   WorkspaceId,
@@ -41,6 +43,8 @@ export {
   asJobId,
   asLeadId,
   asOrganizationId,
+  asPlanVersionId,
+  asQueryRunId,
   asUserId,
   asWorkspaceId,
 } from "./ids";
