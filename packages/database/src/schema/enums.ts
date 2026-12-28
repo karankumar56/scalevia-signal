@@ -47,6 +47,39 @@ export const invitationStatusEnum = pgEnum("invitation_status", [
   "expired",
 ]);
 
+/**
+ * Mirrors `leadStatusSchema`. The transitions *between* these are a machine in
+ * `@scalevia/domain`, which a row-level `CHECK` cannot express — it cannot see the previous value —
+ * so `repositories/leads.ts` enforces the machine and the table enforces what each state requires.
+ */
+export const leadStatusEnum = pgEnum("lead_status", [
+  "discovered",
+  "researching",
+  "needs_verification",
+  "qualified",
+  "priority",
+  "nurture",
+  "disqualified",
+  "duplicate",
+  "contacted",
+  "converted",
+]);
+
+/**
+ * How the workspace came to hold this lead. There is no value meaning "appeared": a lead either
+ * traces to a campaign, to a file the user brought in, or to a person typing it in, and the
+ * difference decides what the record has to be able to show later.
+ */
+export const leadOriginEnum = pgEnum("lead_origin", ["research", "manual", "import"]);
+
+/** Mirrors `DimensionId` in `@scalevia/scoring`; the four explainable dimensions of spec §8. */
+export const scoreDimensionEnum = pgEnum("score_dimension", [
+  "icp_fit",
+  "evidence_confidence",
+  "opportunity",
+  "contactability",
+]);
+
 /** Mirrors `campaignStatusSchema`. `awaiting_approval` and `budget_exhausted` exist so approval is a state, not a vibe. */
 export const campaignStatusEnum = pgEnum("campaign_status", [
   "draft",

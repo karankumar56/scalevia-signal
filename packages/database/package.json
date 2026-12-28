@@ -16,10 +16,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
+    "@scalevia/schemas": "*",
+    "@scalevia/scoring": "*",
     "@types/pg": "8.23.1",
     "drizzle-kit": "0.31.11"
   },
   "dependencies": {
+    "@scalevia/domain": "*",
     "@scalevia/shared": "*",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1"

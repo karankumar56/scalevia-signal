@@ -62,9 +62,15 @@ The layer under the API: how a research result becomes a row, and what happens w
 | Approval is a compare-and-set | `approveCampaign` updates both rows conditionally and throws `CampaignNotApprovableError` | Two people approving at once must not both land, and the loser has to find out rather than quietly rewrite who approved |
 | A redelivered queue message cannot double-charge | unique `(workspace_id, campaign_id, idempotency_key, attempt)` on `research_job` | BullMQ redelivers after a crash. Without the key, the retry is a second paid provider call and a second copy of every lead |
 | What was searched cannot be rewritten | `source_query_run` has insert and read policies only, and `scalevia_app` holds no `UPDATE` or `DELETE` grant | The table is the account of what went out. An editable result count is a falsifiable one; a correction is a new row |
+| A lead's status decides what else the row must say | `lead_ranked_status_needs_score`, `lead_disqualified_explained`, `lead_duplicate_names_survivor`, `lead_decision_attributed`, `lead_contacted_needs_time` | A list of "qualified" leads that nobody scored, or a pile of disqualifications nobody can explain to the owner, is the failure mode this product exists to avoid |
+| One company is one lead per campaign | partial uniques `lead_entity_within_campaign` and `lead_entity_without_campaign` | A campaign run twice against the same target must not become three prospects, and a lead filed outside any campaign still cannot be duplicated |
+| A score has to agree with its own explanation | `lead_score_display_matches_value`, `lead_score_threshold_met_matches_value`, `lead_score_below_coverage_floor_unranked`, `lead_score_weights_sum_to_whole` | The stored verdict is derived from the stored number, and the number is derived from the four dimensions. A row where the display says 74 and the value says 680 is a row a user cannot be shown |
+| A score that was explained once stays explained | `lead_score_reason` requires a non-blank factor and detail, a contribution inside the scale, and a unique position per version | The explanation is the product. A reason line that says nothing, or two lines both claiming position 0, reads as a bug the user has to diagnose |
+| Scoring history is write-once too | `lead_score_version`, `lead_score_dimension` and `lead_score_reason` carry insert and read policies only, with no `UPDATE` or `DELETE` grant to `scalevia_app` | Re-scoring a lead is a new version, so "why did this say 71 last week?" stays answerable |
+| Which columns a status fills in is decided in TypeScript | `moveLeadStatus` in `repositories/leads.ts` passes three booleans instead of testing `$2 in ('disqualified', 'duplicate')` in SQL | Measured: a parameter reused against bare literals is deduced twice with two different types, and PostgreSQL refuses the statement as `inconsistent types deduced` |
 | Migrations run before the test files, not inside them | `tooling/vitest-database-setup.ts` | `pg_advisory_lock` taken while holding one of five pooled connections made unrelated suites time out with no shared state |
 
-Not built yet: the lead and CRM tables, and any read that pages.
+Not built yet: the CRM pipeline and deal tables, and any read that pages.
 
 ## Package boundaries
 

@@ -84,6 +84,46 @@ export type ConstraintReason =
   | "missing_result_count"
   | "results_for_unexecuted_search"
   | "refusal_unexplained"
+  // Leads: what a status owes, and who decided it.
+  | "research_lead_without_campaign"
+  | "research_lead_untraced"
+  | "manual_lead_author_missing"
+  | "ranked_lead_unscored"
+  | "disqualification_unexplained"
+  | "duplicate_without_survivor"
+  | "duplicate_of_itself"
+  | "decision_unattributed"
+  | "decision_undated"
+  | "decided_before_created"
+  | "contact_undated"
+  | "contacted_before_created"
+  | "conversion_without_contact"
+  | "converted_before_contact"
+  | "duplicate_lead_in_campaign"
+  | "duplicate_lead_in_workspace"
+  // Scoring: the number has to agree with its own explanation.
+  | "score_algorithm_blank"
+  | "score_weights_incomplete"
+  | "score_weight_out_of_range"
+  | "score_value_out_of_range"
+  | "score_display_mismatch"
+  | "score_coverage_out_of_range"
+  | "score_threshold_out_of_range"
+  | "scored_below_coverage_floor"
+  | "score_verdict_mismatch"
+  | "unranked_lead_unexplained"
+  | "duplicate_score_dimension"
+  | "score_factor_blank"
+  | "score_detail_blank"
+  | "score_contribution_out_of_range"
+  | "score_reason_position_negative"
+  | "duplicate_reason_position"
+  // Rows the lead table points at, which may not be absent or belong to someone else.
+  | "lead_missing"
+  | "lead_author_missing"
+  | "decision_author_missing"
+  | "duplicate_survivor_missing"
+  | "score_version_missing"
   /** A value longer than its column allows; the field names which one. */
   | "value_too_long"
   /**
@@ -186,6 +226,55 @@ const CHECK_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
   query_run_unexecuted_has_no_count: { reason: "results_for_unexecuted_search", field: "resultsCount" },
   query_run_refusal_explained: { reason: "refusal_unexplained", field: "reason" },
   query_run_reason_within_cap: { reason: "value_too_long", field: "reason" },
+
+  // Leads. A status is a claim about work that happened, so each refusal names the field that would have
+  // made the claim true. The timestamps are `at` because that is what the repository call is named for —
+  // the caller is reporting when it acted, and `decided_at` is only where the answer was stored.
+  lead_research_origin_needs_campaign: { reason: "research_lead_without_campaign", field: "campaignId" },
+  lead_research_origin_needs_job: { reason: "research_lead_untraced", field: "createdByJobId" },
+  lead_non_research_origin_has_author: { reason: "manual_lead_author_missing", field: "addedByUserId" },
+  lead_ranked_status_needs_score: { reason: "ranked_lead_unscored", field: "status" },
+  lead_disqualified_explained: { reason: "disqualification_unexplained", field: "reason" },
+  lead_duplicate_names_survivor: { reason: "duplicate_without_survivor", field: "duplicateOfLeadId" },
+  lead_duplicate_not_self: { reason: "duplicate_of_itself", field: "duplicateOfLeadId" },
+  lead_decision_attributed: { reason: "decision_unattributed", field: "decidedByUserId" },
+  lead_decision_stamped: { reason: "decision_undated", field: "at" },
+  lead_decision_reason_within_cap: { reason: "value_too_long", field: "reason" },
+  lead_decided_after_creation: { reason: "decided_before_created", field: "at" },
+  lead_contacted_needs_time: { reason: "contact_undated", field: "at" },
+  lead_contacted_after_creation: { reason: "contacted_before_created", field: "at" },
+  lead_converted_needs_contact_and_time: { reason: "conversion_without_contact", field: "status" },
+  lead_converted_after_contact: { reason: "converted_before_contact", field: "at" },
+
+  // Score versions. `display_value` and `threshold_met` are derived in `recordLeadScore`, so a row that
+  // disagrees with its own number can only arrive from a write that bypassed the repository — which is
+  // exactly why the check exists, and why it is named rather than left as a 23514.
+  lead_score_algorithm_not_blank: { reason: "score_algorithm_blank", field: "algorithmVersion" },
+  lead_score_algorithm_within_cap: { reason: "value_too_long", field: "algorithmVersion" },
+  lead_score_weights_sum_to_whole: { reason: "score_weights_incomplete", field: "weights" },
+  lead_score_weights_within_range: { reason: "score_weight_out_of_range", field: "weights" },
+  lead_score_value_within_range: { reason: "score_value_out_of_range", field: "valueTenths" },
+  lead_score_display_within_range: { reason: "score_display_mismatch", field: "displayValue" },
+  lead_score_display_pairing: { reason: "score_display_mismatch", field: "displayValue" },
+  lead_score_display_matches_value: { reason: "score_display_mismatch", field: "displayValue" },
+  lead_score_coverage_within_range: { reason: "score_coverage_out_of_range", field: "coverageBps" },
+  lead_score_min_coverage_within_range: { reason: "score_coverage_out_of_range", field: "minCoverageBps" },
+  lead_score_threshold_within_range: { reason: "score_threshold_out_of_range", field: "threshold" },
+  lead_score_below_coverage_floor_unranked: { reason: "scored_below_coverage_floor", field: "valueTenths" },
+  lead_score_threshold_met_pairing: { reason: "score_verdict_mismatch", field: "thresholdMet" },
+  lead_score_threshold_met_matches_value: { reason: "score_verdict_mismatch", field: "thresholdMet" },
+  lead_score_unrankable_explained: { reason: "unranked_lead_unexplained", field: "notRankableReason" },
+  lead_score_unrankable_reason_within_cap: { reason: "value_too_long", field: "notRankableReason" },
+  lead_score_dimension_value_within_range: { reason: "score_value_out_of_range", field: "dimensions" },
+  lead_score_reason_factor_not_blank: { reason: "score_factor_blank", field: "reasons" },
+  lead_score_reason_factor_within_cap: { reason: "value_too_long", field: "reasons" },
+  lead_score_reason_detail_not_blank: { reason: "score_detail_blank", field: "reasons" },
+  lead_score_reason_detail_within_cap: { reason: "value_too_long", field: "reasons" },
+  lead_score_reason_contribution_within_range: {
+    reason: "score_contribution_out_of_range",
+    field: "reasons",
+  },
+  lead_score_reason_position_non_negative: { reason: "score_reason_position_negative", field: "reasons" },
 };
 
 const UNIQUE_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
@@ -195,6 +284,12 @@ const UNIQUE_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
   research_plan_version_within_campaign: { reason: "duplicate_plan_version", field: "version" },
   // A replayed message at the same attempt, which is what the key exists to catch.
   research_job_idempotency_within_campaign: { reason: "duplicate_job_attempt", field: "idempotencyKey" },
+  // The two partial indexes that make "one lead per company" hold inside a campaign and, separately, for
+  // the leads that belong to none. PostgreSQL reports the index name, so both are listed.
+  lead_entity_within_campaign: { reason: "duplicate_lead_in_campaign", field: "entityId" },
+  lead_entity_without_campaign: { reason: "duplicate_lead_in_workspace", field: "entityId" },
+  lead_score_dimension_once_per_version: { reason: "duplicate_score_dimension", field: "dimensions" },
+  lead_score_reason_position_once: { reason: "duplicate_reason_position", field: "reasons" },
 };
 
 /**
@@ -219,6 +314,21 @@ const FOREIGN_KEY_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
   research_job_campaign_fk: { reason: "campaign_missing", field: "campaignId" },
   source_query_run_campaign_fk: { reason: "campaign_missing", field: "campaignId" },
   source_query_run_job_fk: { reason: "job_missing", field: "jobId" },
+  lead_scope_fk: { reason: "tenant_scope_mismatch" },
+  lead_score_version_scope_fk: { reason: "tenant_scope_mismatch" },
+  lead_score_dimension_scope_fk: { reason: "tenant_scope_mismatch" },
+  lead_score_reason_scope_fk: { reason: "tenant_scope_mismatch" },
+  lead_entity_fk: { reason: "company_missing", field: "entityId" },
+  lead_campaign_fk: { reason: "campaign_missing", field: "campaignId" },
+  lead_created_by_job_fk: { reason: "job_missing", field: "createdByJobId" },
+  lead_added_by_user_fk: { reason: "lead_author_missing", field: "addedByUserId" },
+  lead_decided_by_user_fk: { reason: "decision_author_missing", field: "decidedByUserId" },
+  lead_duplicate_of_lead_fk: { reason: "duplicate_survivor_missing", field: "duplicateOfLeadId" },
+  lead_score_version_fk: { reason: "score_version_missing", field: "scoreVersionId" },
+  lead_score_version_lead_fk: { reason: "lead_missing", field: "leadId" },
+  lead_score_dimension_version_fk: { reason: "score_version_missing", field: "scoreVersionId" },
+  lead_score_reason_version_fk: { reason: "score_version_missing", field: "scoreVersionId" },
+  lead_score_reason_evidence_fk: { reason: "evidence_from_another_workspace", field: "evidenceId" },
 };
 
 const problemFor = (code: string, constraint: string): ConstraintProblem | undefined => {

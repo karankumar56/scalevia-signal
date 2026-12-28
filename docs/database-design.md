@@ -46,7 +46,7 @@ No endpoint accepts a bare record id and trusts the client. Repository methods t
 | `social_profile` | platform, URL, public metadata, access basis |
 | `evidence_record` | **the spine** — url, source name/type, retrieved_at, published_at, excerpt, field name, confidence, restrictions |
 | `verification_record` | method, provider, status, checked_at, expires/logic for staleness |
-| `qualification_score` | one row per dimension per scored version |
+| `qualification_score`, built as `lead_score_version` + `lead_score_dimension` + `lead_score_reason` | one row per dimension per scored version, plus one row per written reason, each able to cite its evidence |
 | `field_history` | field-level before/after with actor and evidence link |
 
 **Leads & CRM** — `lead` (status: `discovered · researching · needs_verification · qualified · priority · nurture · disqualified · duplicate · contacted · converted`), `lead_campaign`, `crm_pipeline`, `crm_stage`, `crm_deal`, `task`, `activity`, `note`, `custom_field`.
@@ -67,7 +67,7 @@ No name-only merges. A match requires domain equality, or registration identifie
 
 - Unknown is explicit: nullable columns paired with a `data_status` enum (`confirmed · estimated · inferred · not_found · unknown`), so "empty" always has a reason.
 - Historical values store their real `published_at`/`as_of`; no old record can render as current without its date.
-- Timestamps `timestamptz` only. Money as `numeric` with explicit currency, never float.
+- Timestamps `timestamptz` only. Money as integer minor units beside an explicit ISO currency column — never float, and not `numeric` either, because `pg` returns `numeric` as a string that is one cast away from a rounding error in a cost report. The same reasoning puts scores in tenths (`value_tenths`), weights and coverage in basis points.
 - Append-only where the audit trail matters (`usage_event`, `audit_event`, `field_history`, `feedback_event`).
 - Retention: `evidence_record.expires_at` and `storage_permitted` come from `source_policy`, so a provider's terms drive deletion instead of a manual cleanup job.
 
@@ -79,4 +79,4 @@ No name-only merges. A match requires domain equality, or registration identifie
 - **Identity provider** — still open. `app_user` is written against an opaque `identity_subject` with no password column, so a managed IdP, Supabase Auth or self-hosted OIDC can all be adopted without re-shaping the table.
 - **Backups** — the free plan takes none. Acceptable while the database holds only test rows, unacceptable before the agency stores real prospects.
 - **Workspace listing for a signed-in user** — not solved yet, and it is a policy question rather than a query. `workspace_self` requires both claims, so a session that knows only its organization cannot read the workspaces it belongs to; `withTenantSession` demands a workspace id for that reason. The fix needs a membership-keyed policy, which in turn needs an `app.user_id` claim — so it lands with the identity provider decision instead of guessing a shape now. Until then the only role that could list them is the owning one, which bypasses row-level security entirely — so the query is left unwritten rather than built on the one connection path with no policy backstop.
-- **Not yet modelled** — campaigns, jobs, leads, CRM pipelines, scoring rows and intelligence memory. The tables that exist are the tenancy, audit and evidence layers plus the first two fact tables.
+- **Not yet modelled** — CRM pipelines, stages and deals, business locations, social profiles, verification records, field history, notes/tasks/activity and the intelligence tables. Modelled and applied through migration 0005: the tenancy, audit and evidence layers, `business_entity`, `business_contact`, campaigns with their plan versions, jobs and query runs, `lead`, and the three scoring tables.

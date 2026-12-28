@@ -5,11 +5,13 @@ export * from "./evidence";
 export * from "./company";
 export * from "./campaign";
 export * from "./job";
+export * from "./lead";
 
 import { businessContact, businessEntity } from "./company";
 import { researchCampaign, researchPlanVersion } from "./campaign";
 import { evidenceRecord } from "./evidence";
 import { researchJob, sourceQueryRun } from "./job";
+import { lead, leadScoreDimension, leadScoreReason, leadScoreVersion } from "./lead";
 import {
   appUser,
   auditEvent,
@@ -36,4 +38,8 @@ export const schema = {
   researchPlanVersion,
   researchJob,
   sourceQueryRun,
+  lead,
+  leadScoreVersion,
+  leadScoreDimension,
+  leadScoreReason,
 };

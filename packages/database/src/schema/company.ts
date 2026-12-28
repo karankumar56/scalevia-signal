@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, pgTable, text, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamptz, textArray } from "./common";
 import { dataStatusEnum } from "./enums";
 import { sameWorkspaceEvidenceKey } from "./evidence";
@@ -43,6 +44,9 @@ export const businessEntity = pgTable("business_entity", {
   index("business_entity_scope_idx").on(table.workspaceId, table.normalizedName),
   index("business_entity_domain_idx").on(table.domainKey),
   index("business_entity_review_idx").on(table.workspaceId, table.needsReview),
+  // Referenced by the same-workspace foreign keys below and in `lead.ts`. A constraint rather than an
+  // index, so it exists before the `ALTER TABLE ... ADD CONSTRAINT` statements run.
+  unique("business_entity_workspace_id_pair").on(table.workspaceId, table.id),
   uniqueIndex("business_entity_domain_within_workspace")
     .on(table.workspaceId, table.domainKey)
     .where(sql`${table.domainKey} IS NOT NULL`),
@@ -74,6 +78,26 @@ export const businessEntity = pgTable("business_entity", {
 ]);
 
 /**
+ * Foreign key that also pins a reference to the company rows in the tenant's own workspace.
+ *
+ * Same reasoning as `sameWorkspaceEvidenceKey`: the workspace column travels with the reference, so
+ * another tenant's company id is a violation rather than a plausible-looking row. It is exported
+ * because `lead.ts` files leads against companies the same way.
+ */
+export const sameWorkspaceCompanyKey = (
+  name: string,
+  columns: [AnyPgColumn, AnyPgColumn],
+  onDelete: "cascade" | "restrict" = "restrict",
+) =>
+  foreignKey({
+    name,
+    columns,
+    foreignColumns: [businessEntity.workspaceId, businessEntity.id],
+  })
+    .onUpdate("no action")
+    .onDelete(onDelete);
+
+/**
  * A contact channel, held apart from the company so one business can carry several numbers
  * at different confidence — and so an email inferred from a name pattern can never be stored
  * as though a validation provider confirmed deliverability.
@@ -92,11 +116,13 @@ export const businessContact = pgTable("business_contact", {
   index("business_contact_entity_idx").on(table.entityId),
   index("business_contact_scope_idx").on(table.workspaceId, table.kind),
   check("business_contact_kind_allowed", sql`${table.kind} IN ('email', 'phone', 'address', 'social', 'website')`),
-  foreignKey({
-    name: "business_contact_entity_fk",
-    columns: [table.entityId],
-    foreignColumns: [businessEntity.id],
-  }).onDelete("cascade"),
+  // Carries the workspace with the company id: a contact filed in one workspace cannot be hung off a
+  // company in another, which a bare `entity_id` foreign key would have allowed.
+  sameWorkspaceCompanyKey(
+    "business_contact_entity_fk",
+    [table.workspaceId, table.entityId],
+    "cascade",
+  ),
   tenantScopeKey("business_contact_scope_fk", [table.organizationId, table.workspaceId]),
   sameWorkspaceEvidenceKey("business_contact_evidence_fk", [table.workspaceId, table.evidenceId]),
   check(

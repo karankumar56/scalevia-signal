@@ -58,6 +58,8 @@ export const applyMigrations = async (
     "research_plan_version",
     "research_job",
     "source_query_run",
+    "lead",
+    "lead_score_version",
   ],
 ): Promise<void> => {
   const lock = await handle.pool.connect();
