@@ -7,6 +7,8 @@ import { ApiExceptionFilter } from "./http/api-exception.filter";
 import { APP_CONFIG, AUTH_VERIFIER, DATABASE_HANDLE, READINESS_PROBES, STARTED_AT } from "./http/tokens";
 import { AuthController } from "./auth/auth.controller";
 import { SessionGuard } from "./auth/session.guard";
+import { WorkspaceGuard } from "./auth/workspace";
+import { LeadsController } from "./leads/leads.controller";
 import { HealthController } from "./health/health.controller";
 import type { ReadinessProbe } from "./health/readiness";
 
@@ -30,7 +32,7 @@ export class AppModule {
   static forRoot(options: AppModuleOptions): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, AuthController],
+      controllers: [HealthController, AuthController, LeadsController],
       providers: [
         { provide: APP_CONFIG, useValue: options.config },
         { provide: READINESS_PROBES, useValue: options.probes },
@@ -42,6 +44,10 @@ export class AppModule {
         // common way an endpoint ends up public. `useClass` rather than `useValue` so its injected
         // verifier and database come from this module's own providers.
         { provide: APP_GUARD, useClass: SessionGuard },
+        // Order is load-bearing: Nest runs `APP_GUARD` providers in registration order, and this one reads
+        // the principal the session guard attached. Swapping them makes every tenant route answer 401 for a
+        // request that has no session to scope — correct-looking, and it would hide the real refusal.
+        { provide: APP_GUARD, useClass: WorkspaceGuard },
       ],
     };
   }

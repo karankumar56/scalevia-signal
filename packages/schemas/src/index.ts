@@ -74,3 +74,6 @@ export type {
   ResearchJob,
   ResearchPlan,
 } from "./campaign";
+
+export { createManualLeadSchema, leadListQuerySchema } from "./lead";
+export type { CreateManualLeadInput, LeadListQuery } from "./lead";

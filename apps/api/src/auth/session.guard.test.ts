@@ -1,4 +1,4 @@
-import { UnauthorizedException, type ExecutionContext } from "@nestjs/common";
+import { UnauthorizedException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { AuthError, authFailureStatus, type AccessTokenVerifier } from "@scalevia/auth";
 import { goTrueClaims, hmacToken } from "@scalevia/auth/testing";
@@ -7,6 +7,7 @@ import { Public, type RequestWithPrincipal } from "./principal";
 import { SessionGuard } from "./session.guard";
 import {
   accessToken,
+  contextFor,
   DB_TOUCHED,
   refusingDatabase,
   tamperedToken,
@@ -37,29 +38,6 @@ class PrivateController {
 
   listed(): void {}
 }
-
-/**
- * A stand-in for the request context Nest hands a guard.
- *
- * `getHandler` returns the function on the prototype, which is the exact object a method decorator saw — that
- * identity is what the `@Public()` registry is keyed on, so a fixture that returned a copy of the method would
- * test nothing.
- */
-const contextFor = (
-  controller: object,
-  method: string,
-  request: RequestWithPrincipal,
-): ExecutionContext => {
-  const container = controller as { prototype?: Record<string, unknown> } & Record<string, unknown>;
-  const target = container.prototype ?? container;
-  return {
-    switchToHttp: () => ({ getRequest: () => request }),
-    getHandler: () => target[method],
-    getClass: () => controller,
-    getType: () => "http",
-    getArgs: () => [],
-  } as unknown as ExecutionContext;
-};
 
 type Harness = {
   readonly guard: SessionGuard;

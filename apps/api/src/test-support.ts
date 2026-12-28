@@ -1,5 +1,6 @@
 import { createAccessTokenVerifier, loadAuthConfig, type AuthConfig } from "@scalevia/auth";
 import { goTrueClaims, hmacToken } from "@scalevia/auth/testing";
+import type { ExecutionContext } from "@nestjs/common";
 import type { Database } from "@scalevia/database";
 
 /**
@@ -78,6 +79,82 @@ export const refusingDatabase = (): RefusingDatabase => {
           attempts += 1;
           return Promise.reject(new Error(DB_TOUCHED));
         },
+        end: () => Promise.resolve(),
+      },
+      db: {},
+      config: {},
+    } as unknown as Database,
+  };
+};
+
+/**
+ * A stand-in for the request context Nest hands a guard or a parameter decorator.
+ *
+ * `getHandler` returns the function off the prototype, which is the exact object a method decorator saw — that
+ * identity is what the `@Public()` registry is keyed on, so a fixture that returned a copy of the method would
+ * test nothing.
+ */
+export const contextFor = <Request>(
+  controller: object,
+  method: string,
+  request: Request,
+): ExecutionContext => {
+  const container = controller as { prototype?: Record<string, unknown> } & Record<string, unknown>;
+  const target = container.prototype ?? container;
+  return {
+    switchToHttp: () => ({ getRequest: () => request }),
+    getHandler: () => target[method],
+    getClass: () => controller,
+    getType: () => "http",
+    getArgs: () => [],
+  } as unknown as ExecutionContext;
+};
+
+/**
+ * A database handle that answers the identity query with the rows it is given, and records what it was asked.
+ *
+ * The fake sits *below* `findWorkspaceAccess`, not in place of it, so the guard's unit tests still run the real
+ * `withPrivilegedTransaction` — the begin/commit dance and the parameter list are part of what a tenant guard
+ * depends on. `captured` is how a test asserts which ids reached the query: the difference between "the guard
+ * scoped by the verified principal" and "the guard scoped by something from the URL" is invisible in a
+ * response body, and this is the only place it can be seen without a live database.
+ */
+export type FakedGrant = {
+  readonly workspace_id: string;
+  readonly organization_id: string;
+  readonly name: string;
+  readonly slug: string;
+  readonly role: string;
+  readonly archived_at: Date | null;
+};
+
+export type CapturedQuery = {
+  readonly sql: string;
+  readonly params: readonly unknown[];
+};
+
+export const grantDatabase = (
+  rows: readonly FakedGrant[],
+): { readonly database: Database; readonly asked: () => readonly CapturedQuery[] } => {
+  const captured: CapturedQuery[] = [];
+  return {
+    asked: () => captured,
+    database: {
+      pool: {
+        connect: () =>
+          Promise.resolve({
+            query: (sql: string, params: readonly unknown[] = []) => {
+              if (sql === "begin" || sql === "rollback") {
+                return Promise.resolve({ rows: [], rowCount: 0, command: sql.toUpperCase() });
+              }
+              if (sql === "commit") {
+                return Promise.resolve({ rows: [], rowCount: 0, command: "COMMIT" });
+              }
+              captured.push({ sql, params });
+              return Promise.resolve({ rows: [...rows], rowCount: rows.length });
+            },
+            release: () => {},
+          }),
         end: () => Promise.resolve(),
       },
       db: {},

@@ -1,13 +1,12 @@
-import { Controller, Get, Header, Inject, NotFoundException, Param } from "@nestjs/common";
-import { asWorkspaceId } from "@scalevia/shared";
+import { Controller, Get, Header, Inject } from "@nestjs/common";
 import {
-  findWorkspaceAccess,
   listAccessibleWorkspaces,
   type Database,
   type UserStatus,
   type WorkspaceAccess,
 } from "@scalevia/database";
 import { CurrentPrincipal, type Principal } from "./principal";
+import { CurrentWorkspace, type GrantedWorkspace } from "./workspace";
 import { DATABASE_HANDLE } from "../http/tokens";
 
 /**
@@ -35,14 +34,6 @@ export type WorkspaceEntry = {
 };
 
 export type WorkspaceListResponse = { readonly workspaces: readonly WorkspaceEntry[] };
-
-/**
- * Both id columns here are PostgreSQL `uuid`, so a value outside that shape cannot match a row. It is
- * refused before the query rather than inside it: handing the driver a non-UUID raises
- * `invalid input syntax for type uuid`, which arrives as a 500 — a client typo reported as a server fault,
- * with a query's error text in the log.
- */
-const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 const toEntry = (access: WorkspaceAccess): WorkspaceEntry => ({
   workspaceId: access.workspaceId,
@@ -104,18 +95,15 @@ export class AuthController {
    * exists and that you were refused, which is a fact worth enumerating for somebody probing ids, while a 404
    * is the same answer for "does not exist" and "is not yours". A person deep-linked into a workspace they
    * left sees the same page as one that never existed.
+   *
+   * The refusal is not written here any more: this path carries `:workspaceId`, so `WorkspaceGuard` has
+   * already made exactly that decision and attached the row it read. Asking again would run the same query
+   * twice in one request and keep a second copy of the 404 sentence that has to stay word-for-word identical
+   * to the one for a nonexistent id.
    */
   @Get("workspaces/:workspaceId")
   @Header("cache-control", "no-store")
-  async workspace(
-    @CurrentPrincipal() who: Principal,
-    @Param("workspaceId") workspaceId: string,
-  ): Promise<WorkspaceEntry> {
-    if (!UUID_PATTERN.test(workspaceId)) {
-      throw new NotFoundException("No workspace has that identifier.");
-    }
-    const access = await findWorkspaceAccess(this.database, who.userId, asWorkspaceId(workspaceId));
-    if (access === null) throw new NotFoundException("No workspace has that identifier.");
-    return toEntry(access);
+  workspace(@CurrentWorkspace() where: GrantedWorkspace): WorkspaceEntry {
+    return toEntry(where.access);
   }
 }

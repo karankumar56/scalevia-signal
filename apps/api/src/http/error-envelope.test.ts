@@ -1,5 +1,6 @@
 import { AuthError, type AuthFailureCode } from "@scalevia/auth";
-import { TenantScopeError } from "@scalevia/database";
+import { randomUUID } from "node:crypto";
+import { classifyDatabaseError, TenantScopeError } from "@scalevia/database";
 import {
   BadRequestException,
   ForbiddenException,
@@ -58,6 +59,54 @@ describe("error envelope", () => {
     expect(body.error.retryable).toBe(false);
     expect(body.error.message).not.toContain("migration");
     expect(body.error.message).not.toContain("scalevia_app");
+  });
+
+  // The schema's own refusals. Without this branch a `lead` filed twice for one company answers 500 with
+  // `retryable: true`, which tells the client to keep sending the duplicate and tells an operator that the API
+  // is broken. Built through `classifyDatabaseError` rather than by hand so the assertion covers the whole
+  // chain: driver code, constraint name, reason table, envelope.
+  it("turns a refused constraint into a 409 that names the field and the rule", () => {
+    const error = classifyDatabaseError(
+      Object.assign(new Error('duplicate key value violates unique constraint "lead_entity_without_campaign"'), {
+        code: "23505",
+        constraint: "lead_entity_without_campaign",
+      }),
+    );
+
+    const { status, body } = toErrorEnvelope(error, REQUEST_ID);
+    expect(status).toBe(409);
+    expect(body.error.code).toBe("conflict");
+    expect(body.error.retryable).toBe(false);
+    expect(body.error.details).toEqual([{ path: "entityId", issue: "duplicate_lead_in_workspace" }]);
+  });
+
+  it("keeps the constraint name and the driver's text out of what a client is told", () => {
+    const error = classifyDatabaseError(
+      Object.assign(new Error('insert or update on table "lead" violates foreign key constraint "lead_entity_fk"'), {
+        code: "23503",
+        constraint: "lead_entity_fk",
+        table: "lead",
+        schema: "public",
+      }),
+    );
+    const text = bodyText(error);
+    expect(text).toContain("company_missing");
+    for (const internal of ["lead_entity_fk", "public", '"lead"']) {
+      expect(text).not.toContain(internal);
+    }
+    // The exception is the one place the name is allowed to appear, and it is a 4xx, so the filter logs no
+    // cause for it. What an operator keeps is the request id and the reason code in the response.
+    expect(String((error as Error).message)).toContain("lead_entity_fk");
+  });
+
+  it("reports a constraint the reason table has never heard of without inventing a field", () => {
+    const error = classifyDatabaseError(
+      Object.assign(new Error("check constraint violated"), { code: "23514", constraint: "brand_new_rule" }),
+    );
+    const { status, body } = toErrorEnvelope(error, REQUEST_ID);
+    expect(status).toBe(409);
+    expect(body.error.details?.[0]?.path).toBe("$");
+    expect(body.error.details?.[0]?.issue).toBeTruthy();
   });
 
   // AuthError carries its own status, so the generic status-carrying path below would already produce the
@@ -142,6 +191,22 @@ describe("error envelope", () => {
       { path: "maxLeads", issue: "too_small" },
     ]);
     expect(bodyText(parsed.error)).not.toContain("not a url");
+  });
+
+  it("names each rejected field when a request sends one that does not exist", () => {
+    const schema = z.object({ entityId: z.uuid() }).strict();
+    const parsed = schema.safeParse({ entityId: randomUUID(), origin: "research", addedByUserId: "someone" });
+    if (parsed.success) throw new Error("fixture should not parse");
+
+    const { body } = toErrorEnvelope(parsed.error, REQUEST_ID);
+    // Zod reports an unknown key as one issue carrying a `keys` array and an empty path. Passed through
+    // unchanged that would be `{"$": "unrecognized_keys"}` next to a body with five fields in it, so each key
+    // becomes its own detail. Only the names appear: a value could be personal data.
+    expect(body.error.details).toEqual([
+      { path: "origin", issue: "unrecognized_keys" },
+      { path: "addedByUserId", issue: "unrecognized_keys" },
+    ]);
+    expect(JSON.stringify(body)).not.toContain("research");
   });
 
   it("recognises a JSON body the parser rejected", () => {

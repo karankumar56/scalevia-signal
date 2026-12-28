@@ -1,5 +1,5 @@
 import { AuthError } from "@scalevia/auth";
-import { TenantScopeError } from "@scalevia/database";
+import { DatabaseConstraintError, TenantScopeError } from "@scalevia/database";
 
 export type ErrorCode =
   | "bad_request"
@@ -143,17 +143,32 @@ const messageFrom = (response: unknown): string => {
 };
 
 /** Paths come from Zod issue arrays as segments; joined for a body path, kept dotted for query params. */
-const pathFrom = (issue: unknown): string => {
+const pathSegments = (issue: unknown): readonly (string | number)[] => {
   const path = (issue as { path?: unknown }).path;
-  return Array.isArray(path) && path.length > 0 ? path.map(String).join(".") : "$";
+  return Array.isArray(path) ? path : [];
+};
+
+const pathFrom = (issue: unknown): string => {
+  const path = pathSegments(issue);
+  return path.length > 0 ? path.map(String).join(".") : "$";
 };
 
 const issuesFrom = (error: Zodish): readonly FieldProblem[] | undefined => {
   if (!Array.isArray(error.issues)) return undefined;
-  return error.issues.map((issue) => ({
-    path: pathFrom(issue),
-    issue: String((issue as { code?: unknown }).code ?? "invalid"),
-  }));
+  return error.issues.flatMap((issue) => {
+    const code = String((issue as { code?: unknown }).code ?? "invalid");
+    // A rejected *name* arrives with its offending fields in `keys` and an empty path, so the generic branch
+    // would report `$: unrecognized_keys` — true, and no use next to a body with six fields in it. One detail
+    // per key. The field's name is echoed, never its value, which keeps the rule about personal data intact.
+    const keys = (issue as { keys?: unknown }).keys;
+    if (code === "unrecognized_keys" && Array.isArray(keys) && keys.length > 0) {
+      return keys.map((key) => ({
+        path: [...pathSegments(issue), String(key)].join("."),
+        issue: code,
+      }));
+    }
+    return [{ path: pathFrom(issue), issue: code }];
+  });
 };
 
 /**
@@ -173,6 +188,22 @@ export const toErrorEnvelope = (error: unknown, requestId: string): { status: nu
     return envelope(400, "tenant_scope_invalid", "The tenant scope for this request is not valid.", requestId);
   }
 
+  // A schema refusal is the caller's mistake, not ours, and it is the one failure that already knows which
+  // field and which rule. Without this branch it falls through to a 500: the reason would be lost, the client
+  // would be told the request is retryable, and "this company is already a lead here" would page somebody at
+  // 3am. The message is fixed text rather than `error.message` on purpose — that one names the PostgreSQL
+  // constraint, which is this deployment's schema, and a response body is not where it belongs. The reason
+  // code is a literal from `constraint-errors.ts`, so it carries the meaning without carrying the internals.
+  if (error instanceof DatabaseConstraintError) {
+    return envelope(
+      409,
+      "conflict",
+      "This change breaks a rule the record has to satisfy. The details name the field and the rule.",
+      requestId,
+      [{ path: error.field ?? "$", issue: error.reason }],
+    );
+  }
+
   // Handled before the generic status-carrying path below, which would otherwise produce the same status and
   // the same message but lose the refusal code. That code is the difference the client acts on: `token_expired`
   // means sign in again, `key_unavailable` means keep the session and back off, and both arrive as a number
@@ -188,7 +219,13 @@ export const toErrorEnvelope = (error: unknown, requestId: string): { status: nu
   }
 
   if (isJsonParseFailure(error)) {
-    return envelope(400, "invalid_json", "The request body is not valid JSON.", requestId);
+    // Worded as "not a JSON object" rather than "not valid JSON", because the parser refuses two different
+    // things through this same door: text that is not JSON at all, and — in body-parser's default strict mode —
+    // a document that is valid JSON but whose root is a string, a number or `null`. Saying the second one is
+    // invalid JSON sends a developer to check syntax they already have right. What the route needs is an
+    // object, so that is what the message names, and neither the offending bytes nor the parser's quote of
+    // them appears anywhere in the response.
+    return envelope(400, "invalid_json", "The request body is not a JSON object.", requestId);
   }
 
   if (typeof error === "object" && error !== null && "issues" in error) {

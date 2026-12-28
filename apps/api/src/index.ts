@@ -56,3 +56,19 @@ export {
   type RequestWithPrincipal,
 } from "./auth/principal";
 export { SessionGuard } from "./auth/session.guard";
+export {
+  actionFor,
+  CurrentWorkspace,
+  toGrantedWorkspace,
+  WorkspaceGuard,
+  workspaceFrom,
+  type GrantedWorkspace,
+  type RequestWithWorkspace,
+  type WorkspaceAction,
+} from "./auth/workspace";
+export {
+  LeadsController,
+  type LeadListResponse,
+  type LeadResponse,
+} from "./leads/leads.controller";
+export { addManualLead, listGrantedLeads, type LeadFilter } from "./leads/leads.service";
