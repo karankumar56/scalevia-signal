@@ -19,7 +19,7 @@ Research never runs inside an API request worker. If a crawl would block a user 
 - **Redis** — queues, rate limits, transient progress. Not a system of record.
 - **S3-compatible object storage** — uploads, processed documents, permitted research artefacts, exports, application assets. Retention per source policy; lifecycle rules so content a provider forbids keeping is actually deleted.
 - **Secrets manager** — provider keys, never in source or the client bundles.
-- **Identity provider** — see open decisions.
+- **Identity provider** — Supabase Auth (GoTrue). Configured with `AUTH_MODE`, `AUTH_ISSUER`, `AUTH_JWKS_URL` and `AUTH_AUDIENCE`; a self-hosted GoTrue instead sets `AUTH_MODE=secret` with `AUTH_JWT_SECRET`. See `docs/integrations.md`.
 - **Error reporting + monitoring + structured logs** — with PII redaction.
 
 ## Local development

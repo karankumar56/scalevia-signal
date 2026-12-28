@@ -39,7 +39,7 @@ Added 2026-12-25 with the first `apps/api` increment: configuration, request ide
 | Body limit applies before any handler runs | `app.useBodyParser` | A parser that accepts an unbounded JSON body turns one request into an out-of-memory event |
 | Shutdown stops the listener, then releases the pool, once | `createShutdown` | Closing the pool first makes in-flight requests fail on their next query; a second signal must not repeat the teardown |
 
-Not built yet: authentication, OpenAPI generation, and every business route. The envelope rules above are what those will inherit.
+Not built yet: the authorisation guard that puts a verified token in front of these routes (`packages/auth` verifies the token; no route asks it yet), OpenAPI generation, and every business route. The envelope rules above are what those will inherit — including the 401/503 split, which the guard has to pass through rather than collapse into one "unauthorised" answer.
 
 ## Data access as built
 
@@ -74,7 +74,11 @@ The layer under the API: how a research result becomes a row, and what happens w
 | An outcome that was reported stays reported | `crm_deal_outcome_frozen`, a `BEFORE UPDATE` trigger refusing with `42501`; `moveDeal` refuses the same move first, with a reason | Measured: a row-level-security `WITH CHECK` cannot compare the stored row with the incoming one, so the policy version accepted clearing `won_at`. Reopening a deal takes `scalevia_admin` *and* `app.crm_mutation`, as the audit trail does |
 | Migrations run before the test files, not inside them | `tooling/vitest-database-setup.ts` | `pg_advisory_lock` taken while holding one of five pooled connections made unrelated suites time out with no shared state |
 
-Not built yet: auth, the tables the CRM board leans on but a deal does not (`task`, `activity`, `note`, `custom_field`), and any read that pages.
+| A token does not choose how it is verified | `verifier.ts` pins the algorithm set from configuration before any key lookup: `jwks` mode allows ES256/RS256 only, `secret` mode HS256 only | Reading `alg` from the header is the confusion attack — the provider's public key is public, so an HS256 token signed with it verifies as a valid session. `alg: none` never reaches a key lookup either |
+| A valid signature is not a session | `identityFromClaims` in `claims.ts` requires a UUID `sub`, refuses the provider roles `anon` and `service_role`, and reads `email_verified` as true-or-unverified | Measured: a Supabase publishable/anon key is itself a correctly signed JWT with the right issuer and an expiry years out. Without this gate it would be the most durable session in the system |
+| An unprovable token is the provider's fault, not the caller's | `failures.ts` maps each of the fourteen codes to 401 or 503, and anything unclassifiable — an unreachable key endpoint — to 503 | 401 tells the client to discard its session and show sign-in; 503 tells it to keep the token and retry. Returning 401 because the key server was down signs every user out of a working session during a provider outage |
+
+Not built yet: the HTTP authorisation guard that turns a verified identity into a tenant session, the `app.user_id` claim and membership-keyed policies it needs, the tables the CRM board leans on but a deal does not (`task`, `activity`, `note`, `custom_field`), and any read that pages.
 
 ## Package boundaries
 

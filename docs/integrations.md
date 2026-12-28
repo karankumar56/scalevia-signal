@@ -77,7 +77,7 @@ At least two, behind one abstraction, with fallback, token tracking and versione
 
 ## Authentication
 
-A maintained identity provider (or self-hosted OIDC-compatible system) covering email verification, MFA, OAuth, passkeys, session revocation. Choice pending: managed service vs self-hosted. This is a Phase 1 decision gate.
+A maintained identity provider (or self-hosted OIDC-compatible system) covering email verification, MFA, OAuth, passkeys, session revocation. **Decided 2026-12-28: Supabase Auth (GoTrue)**, with the provider reached only through `packages/auth` so a self-hosted GoTrue stays a configuration change rather than a rewrite. Clients authenticate with the provider directly; the API verifies the access token they bring back and stores nothing secret. Remaining here: the publishable key for the clients, the owner's own SMTP for verification mail, and the MFA/passkey flows.
 
 ## Credential handling
 
