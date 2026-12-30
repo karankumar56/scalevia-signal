@@ -77,6 +77,7 @@ export {
   findCampaign,
   findPlanVersion,
   listCampaigns,
+  listPlanVersions,
   recordPlanVersion,
   setCampaignSpend,
   startCampaign,
@@ -153,4 +154,10 @@ export {
   type UserStatus,
   type VerifiedIdentity,
   type WorkspaceAccess,
+} from "./repositories/index";
+export {
+  listAuditEvents,
+  recordAuditEvent,
+  type AuditEventRow,
+  type NewAuditEvent,
 } from "./repositories/index";

@@ -28,6 +28,19 @@ export const resolveRequestId = (incoming: string | string[] | undefined): Reque
 /** The shape the exception filter reads back off the request. */
 export type RequestWithId = { readonly requestId?: string; readonly headers?: Record<string, string | string[] | undefined> };
 
+/**
+ * The id to record for a request that has none.
+ *
+ * One word for one situation, shared by the log line the exception filter writes and the audit column a route
+ * fills in. A request that reaches a controller always carries an id, because the middleware runs before
+ * routing — so arriving here means a handler was reached some other way, and the trail should say that rather
+ * than invent a correlation value that matches no log line.
+ */
+export const UNASSIGNED = "unassigned";
+
+export const requestIdFrom = (request: RequestWithId | undefined): string =>
+  typeof request?.requestId === "string" ? request.requestId : UNASSIGNED;
+
 /** Exported so a caller or a test can build the arguments without casting. */
 export type HeaderCarrier = { headers?: Record<string, string | string[] | undefined> };
 export type MutableRequest = HeaderCarrier & Record<string, unknown>;

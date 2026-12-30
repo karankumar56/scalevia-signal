@@ -65,12 +65,10 @@ const toResponse = (lead: LeadRecord): LeadResponse => ({
  * and the scope the repository receives is built from the columns of the row behind that grant. A client cannot
  * file a lead in a workspace it was not added to, and cannot read one out of a workspace a link pointed it at.
  *
- * Two things are *not* decided here, both deliberately rather than by omission. An account in
- * `pending_verification` or `deletion_requested` may use these routes: `SessionGuard` refuses suspended and
- * deleted accounts and lets those two through on purpose, so the screens that finish verification and cancel a
- * deletion stay reachable — and nothing here asks `who.status` yet. And an archived workspace stays writable,
- * because no policy and no check treats `workspace.archived_at` as a rule; it is a display column. Both are
- * recorded in docs/security.md.
+ * Two things are *not* decided here. An account in `pending_verification` or `deletion_requested` may use these
+ * routes: `SessionGuard` refuses suspended and deleted accounts and lets those two through on purpose, so the
+ * screens that finish verification and cancel a deletion stay reachable — and nothing here asks `who.status` yet.
+ * Both are recorded in docs/security.md.
  */
 @Controller("workspaces/:workspaceId/leads")
 export class LeadsController {

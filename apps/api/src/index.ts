@@ -36,8 +36,10 @@ export {
   type FieldProblem,
 } from "./http/error-envelope";
 export {
+  requestIdFrom,
   requestIdMiddleware,
   resolveRequestId,
+  UNASSIGNED,
   type RequestIdentity,
   type RequestWithId,
 } from "./http/request-context";
@@ -72,3 +74,19 @@ export {
   type LeadResponse,
 } from "./leads/leads.controller";
 export { addManualLead, listGrantedLeads, type LeadFilter } from "./leads/leads.service";
+export {
+  CampaignsController,
+  type ApprovalResponse,
+  type CampaignDetailResponse,
+  type CampaignListResponse,
+  type CampaignResponse,
+  type PlanResponse,
+} from "./campaigns/campaigns.controller";
+export {
+  approveGrantedCampaign,
+  listGrantedCampaigns,
+  readGrantedCampaign,
+  type ApprovalOutcome,
+  type CampaignDetail,
+  type CampaignFilter,
+} from "./campaigns/campaigns.service";

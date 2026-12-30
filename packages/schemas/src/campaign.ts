@@ -120,3 +120,57 @@ export const researchJobSchema = z.object({
 });
 
 export type ResearchJob = z.infer<typeof researchJobSchema>;
+
+/**
+ * What a client may ask the API to do with campaigns.
+ *
+ * The shapes above describe a record this product produces; these describe a request somebody is making of it,
+ * which is why these are `.strict()` and those are not. A campaign row carries its status, its spend, its budget
+ * cap and who approved it — every one of those is set by the server, so a contract that accepted them would be a
+ * contract under which a caller can approve its own budget or mark a run complete.
+ */
+
+/**
+ * Narrowing a campaign list.
+ *
+ * `status` is optional because the screen is "my campaigns" rather than "my drafts", and an unknown status is a
+ * 422 rather than an empty page: a filter typo that quietly returns nothing reads to a user as "no campaigns" and
+ * to a support agent as a broken pipeline.
+ */
+export const campaignListQuerySchema = z
+  .object({
+    status: campaignStatusSchema.optional(),
+  })
+  .strict();
+export type CampaignListQuery = z.infer<typeof campaignListQuerySchema>;
+
+/**
+ * Approving the plan a campaign is waiting on.
+ *
+ * The body names a **version number**, not a plan id, and that is the security property of this shape. The route
+ * already carries the campaign, so the lookup is `(campaign_id, version)`: a number nobody recorded for *this*
+ * campaign answers "no such plan version". A `planVersionId` would have to be checked against the campaign before
+ * it was used, and a check that has to be remembered is a check that eventually gets missed — a plan belonging
+ * to a sibling campaign is a perfectly valid uuid inside the same workspace, and approving it would look like a
+ * success.
+ *
+ * There is no budget field here. A campaign's cap is the number it was opened with; approving a plan confirms it,
+ * it does not raise it. Raising a cap is a separate decision with its own trail, which is why the repository has
+ * no "approve and change the budget" statement to reach for.
+ */
+export const approveCampaignSchema = z
+  .object({
+    version: z.number().int().positive(),
+  })
+  .strict();
+export type ApproveCampaignInput = z.infer<typeof approveCampaignSchema>;
+
+/**
+ * A campaign id from a path segment.
+ *
+ * Checked before the driver, for the same reason the workspace guard checks its own: a value that is not a uuid
+ * cannot match a row, and letting PostgreSQL answer `invalid input syntax for type uuid` turns a typo in a deep
+ * link into a 500 and a logged query failure. The route reports a failure with the same 404 it uses for a
+ * campaign that does not exist.
+ */
+export const campaignIdSchema = z.uuid();

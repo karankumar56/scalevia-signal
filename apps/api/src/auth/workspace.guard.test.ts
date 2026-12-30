@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   InternalServerErrorException,
   NotFoundException,
@@ -27,7 +28,8 @@ import { contextFor, grantDatabase, TEST_ISSUER, type FakedGrant } from "../test
  * What these cases are really about is *where the tenant pair comes from*. A response body cannot show it: a
  * request scoped to the wrong workspace still returns a well-shaped answer, and if the workspace happens to be
  * one the caller can see, it even returns the right rows. So the assertions read the object the guard attaches
- * and the parameters the fake connection recorded, and the live consequences are in `leads.http.test.ts`.
+ * and the parameters the fake connection recorded, and the live consequences are in `leads.http.test.ts` and
+ * `campaigns.http.test.ts`.
  *
  * The database here is a fake connection underneath the real `findWorkspaceAccess`, not a stub of it, so the
  * transaction the guard opens is the real one and the ids bound to it are the real ones.
@@ -56,13 +58,13 @@ const grantRow = (overrides: Partial<FakedGrant> = {}): FakedGrant => ({
   ...overrides,
 });
 
-const accessFor = (role: string): WorkspaceAccess => ({
+const accessFor = (role: string, archivedAt: Date | null = null): WorkspaceAccess => ({
   workspaceId: WORKSPACE,
   organizationId: ORG,
   name: "Role Test",
   slug: "role-test",
   role,
-  archivedAt: null,
+  archivedAt,
 });
 
 class TenantController {
@@ -283,6 +285,53 @@ describe("role policy", () => {
 
   it("refuses a role whose case does not match the enum rather than defaulting it", () => {
     expect(() => grantFor("OWNER", "read")).toThrow(ForbiddenException);
+  });
+});
+
+/**
+ * The archived-workspace rule, decided once in the grant rather than per route.
+ *
+ * Archiving is the customer's "we are done with this board", and the promise it has to carry is that the
+ * numbers on it stop moving — a deal opened into an archived workspace would change a pipeline total nobody is
+ * looking at. What it must *not* mean is that the history becomes unreadable, so reads are untouched: the
+ * difference between 409 and 410 or 404 is the whole point.
+ */
+describe("archived workspace", () => {
+  const ARCHIVED = new Date("2026-11-05T09:00:00.000Z");
+
+  it("still reads, and hands the route the archive stamp it may want to show", () => {
+    const granted = toGrantedWorkspace(accessFor("manager", ARCHIVED), "read", USER);
+    expect(granted.access.archivedAt).toEqual(ARCHIVED);
+    expect(granted.scope.userId).toBe(USER);
+  });
+
+  it("refuses a write with 409, which is the workspace's state rather than the caller's fault", () => {
+    let error: unknown;
+    try {
+      toGrantedWorkspace(accessFor("manager", ARCHIVED), "write", USER);
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error).toBeInstanceOf(ConflictException);
+    const response = (error as ConflictException).getResponse() as { message: string };
+    expect(response.message).toContain("archived");
+    // 409 says "well-formed and permitted, but conflicts with the resource", which a client can re-read its way
+    // out of by unarchiving. 403 would teach it that the workspace is lost to this account forever.
+    expect((error as ConflictException).getStatus()).toBe(409);
+  });
+
+  it("answers a viewer on an archived workspace with the role refusal, because that is the earlier fact", () => {
+    // Order matters for what a caller learns. `viewer` is about the account and is true whatever happens to the
+    // workspace; the archive is about the workspace and ends when somebody unarchives it. Reporting the
+    // transient reason would send the user to unarchive a board they still could not write to.
+    expect(() => toGrantedWorkspace(accessFor("viewer", ARCHIVED), "write", USER)).toThrow(ForbiddenException);
+  });
+
+  it("leaves no grant on a request it refused for the archive", async () => {
+    const request = tenantRequest(WORKSPACE, "POST", principal());
+    const { error } = await refusal([grantRow({ archived_at: ARCHIVED })], request);
+    expect(error).toBeInstanceOf(ConflictException);
+    expect(request.workspace).toBeUndefined();
   });
 });
 

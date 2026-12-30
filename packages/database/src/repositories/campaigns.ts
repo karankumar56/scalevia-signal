@@ -237,20 +237,31 @@ export const findCampaign = async (
 };
 
 /**
- * Campaigns in one status, newest first.
+ * Campaigns in one status, newest first — or every status, when the caller names none.
+ *
+ * The status became optional rather than staying required because the screen this feeds is "my campaigns",
+ * not "my drafts": a repository that *demands* a filter pushes the web app to call it six times and stitch
+ * the results, which is a client-side loop that looks like a feature. Two consequences are asserted in
+ * `execution.test.ts`: an absent filter really does return more than one status, and the ordering is by
+ * creation time so a mixed listing cannot depend on enum sort order.
  *
  * Hard-capped at 100 until keyset pagination lands (docs/development-roadmap.md): an uncapped list is
  * a query whose cost grows with the customer's success, which is the wrong thing to discover in production.
  */
 export const listCampaigns = async (
   session: TenantSession,
-  status: CampaignStatus,
+  filter: { readonly status?: CampaignStatus } = {},
 ): Promise<readonly CampaignRow[]> => {
+  const params: unknown[] = [];
+  let where = "";
+  if (filter.status !== undefined) {
+    params.push(filter.status);
+    where = "where status = $1";
+  }
   try {
     const rows = await session.query<CampaignColumns>(
-      `select ${CAMPAIGN_COLUMNS} from research_campaign
-        where status = $1 order by created_at desc limit 100`,
-      [status],
+      `select ${CAMPAIGN_COLUMNS} from research_campaign ${where} order by created_at desc limit 100`,
+      params,
     );
     return rows.map(asCampaign);
   } catch (error) {
@@ -313,6 +324,33 @@ export const findPlanVersion = async (
       [campaignId, version],
     );
     return found === undefined ? undefined : asPlan(found);
+  } catch (error) {
+    throw classifyDatabaseError(error);
+  }
+};
+
+/**
+ * Every plan a campaign has been given, newest version first.
+ *
+ * This exists so an approval can be *asked for*. `approveCampaign` takes a version number chosen so a sibling
+ * campaign's plan cannot be approved by accident, which means the caller has to be able to see the numbers that
+ * belong to this campaign — a route without this listing would leave a client guessing, and a guessed version
+ * that happens to exist is a plan approved that nobody was shown.
+ *
+ * Ordered newest first because the newest plan is the one awaiting a decision; the older ones are the history of
+ * why it changed. Same 100-row cap as the campaign list.
+ */
+export const listPlanVersions = async (
+  session: TenantSession,
+  campaignId: CampaignId,
+): Promise<readonly PlanVersionRow[]> => {
+  try {
+    const rows = await session.query<PlanColumns>(
+      `select ${PLAN_COLUMNS} from research_plan_version
+        where campaign_id = $1 order by version desc limit 100`,
+      [campaignId],
+    );
+    return rows.map(asPlan);
   } catch (error) {
     throw classifyDatabaseError(error);
   }

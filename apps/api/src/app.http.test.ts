@@ -209,6 +209,37 @@ describe("api over http", () => {
     });
   });
 
+  /**
+   * A refusal is the response a cache must not keep.
+   *
+   * Each handler marks its own success body `no-store`, and the exception filter marks everything it turns into
+   * a response — which is the only place that can also cover a request that never reached a handler. Four shapes
+   * are driven here because three of them are decided before routing: a readiness 503 a client is told to retry,
+   * a 404 for a path that does not exist, a 413 from the body parser, and a 400 from the JSON parser. A cached
+   * 401 keeps a working session signed out and a cached 404 turns a re-opened link into a permanent "no such
+   * campaign", so the rule belongs to the process rather than to the handlers that remembered it.
+   */
+  it("refuses to be cached on every failure shape, including the ones decided before routing", async () => {
+    const refusals = await Promise.all([
+      fetch(`${base}/ready`),
+      fetch(`${base}/nope`),
+      fetch(`${base}/ready`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ blob: "x".repeat(4_000) }),
+      }),
+      fetch(`${base}/health`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: '{"a": ',
+      }),
+    ]);
+    expect(refusals.map((response) => response.status)).toEqual([503, 404, 413, 400]);
+    for (const response of refusals) {
+      expect(response.headers.get("cache-control"), `${response.status} response`).toContain("no-store");
+    }
+  });
+
   it("answers a preflight only for an origin on the list", async () => {
     const allowed = await fetch(`${base}/health`, {
       method: "OPTIONS",

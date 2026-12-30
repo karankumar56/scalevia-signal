@@ -29,6 +29,7 @@ export {
   findCampaign,
   findPlanVersion,
   listCampaigns,
+  listPlanVersions,
   recordPlanVersion,
   setCampaignSpend,
   startCampaign,
@@ -112,3 +113,9 @@ export {
   type PipelineRecord,
   type StageRecord,
 } from "./crm";
+export {
+  listAuditEvents,
+  recordAuditEvent,
+  type AuditEventRow,
+  type NewAuditEvent,
+} from "./audit";

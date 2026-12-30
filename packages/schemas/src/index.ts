@@ -63,12 +63,17 @@ export type {
 } from "./targeting";
 
 export {
+  approveCampaignSchema,
+  campaignIdSchema,
+  campaignListQuerySchema,
   costEstimateSchema,
   researchCampaignSchema,
   researchJobSchema,
   researchPlanSchema,
 } from "./campaign";
 export type {
+  ApproveCampaignInput,
+  CampaignListQuery,
   CostEstimate,
   ResearchCampaign,
   ResearchJob,

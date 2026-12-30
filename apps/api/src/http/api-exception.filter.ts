@@ -1,9 +1,10 @@
 import { Catch, Logger, type ArgumentsHost, type ExceptionFilter } from "@nestjs/common";
 import { describeForLog, toErrorEnvelope } from "./error-envelope";
-import type { RequestWithId } from "./request-context";
+import { requestIdFrom, type RequestWithId } from "./request-context";
 
 type ResponseLike = {
   readonly headersSent?: boolean;
+  header: (name: string, value: string) => unknown;
   status: (code: number) => { json: (body: unknown) => unknown };
 };
 
@@ -23,7 +24,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const http = host.switchToHttp();
     const request = http.getRequest<RequestLike>();
     const response = http.getResponse<ResponseLike>();
-    const requestId = typeof request?.requestId === "string" ? request.requestId : "unassigned";
+    const requestId = requestIdFrom(request);
     const { status, body } = toErrorEnvelope(error, requestId);
     const where = `${String(request?.method ?? "?")} ${String(request?.url ?? "?")}`;
 
@@ -36,6 +37,11 @@ export class ApiExceptionFilter implements ExceptionFilter {
     }
 
     if (response.headersSent === true) return;
+    // Every handler sets `no-store` on what it returns, and a refusal is the response least likely to be
+    // re-requested on purpose: a cached 401 keeps a working session signed out, and a cached 404 turns a
+    // re-opened campaign link into a permanent "no such campaign". Set here rather than per handler because a
+    // request rejected before routing — an unmatched path, an oversized body, unparsable JSON — has no handler.
+    response.header("cache-control", "no-store");
     response.status(status).json(body);
   }
 }

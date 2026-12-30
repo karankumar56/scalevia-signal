@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   createParamDecorator,
   ForbiddenException,
   Inject,
@@ -66,12 +67,13 @@ export type GrantedWorkspace = {
   readonly action: WorkspaceAction;
   readonly scope: TenantScope;
   /**
-   * The membership row behind the grant, with the display columns the scope does not carry.
+   * The membership row behind the grant, including the columns the scope does not carry.
    *
-   * Kept because `/auth/workspaces/:workspaceId` answers "what is this workspace" and needs `name`, `slug` and
-   * `archivedAt` — and the alternative was that route running the guard's own query a second time inside one
-   * request, with a second copy of the refusal sentence. `role` here is the raw column value; the validated one
-   * is `role` above, and a handler that wants to show a role shows that one.
+   * Kept because two things need them: `/auth/workspaces/:workspaceId` answers "what is this workspace" with
+   * `name`, `slug` and `archivedAt`, and the write rule above decides on `archivedAt` itself. Carrying the row
+   * is also what stops the guard and the route disagreeing — the alternative was the same query running twice
+   * in one request, with a second copy of the refusal sentence and a window between the two reads. `role` here
+   * is the raw column value; the validated one is `role` above, and a handler that shows a role shows that one.
    */
   readonly access: WorkspaceAccess;
 };
@@ -103,6 +105,13 @@ const NO_SUCH_WORKSPACE = "No workspace has that identifier.";
  *
  * Kept separate from the guard so the role table can be exercised without an HTTP context, and so the shape
  * of a granted request is testable against a `WorkspaceAccess` the repository might genuinely return.
+ *
+ * The two write refusals are deliberately different codes because they answer different questions. A role
+ * refusal is about the *caller* and is permanent until an administrator changes it, so it is 403. The archive
+ * refusal is about the *workspace* and changes when somebody unarchives it, so it is 409 — the request is
+ * well-formed and permitted, and conflicts with the state of the thing it names. Answering 403 would teach a
+ * client to treat an archived workspace as a lost account, and answering 404 for it would be a lie to the one
+ * person who is allowed to know: a member.
  */
 export const toGrantedWorkspace = (
   access: WorkspaceAccess,
@@ -122,6 +131,15 @@ export const toGrantedWorkspace = (
     // non-member still gets the indistinguishable 404, which is the enumeration defence.
     throw new ForbiddenException(
       `The "${role}" role may not ${action} in a workspace, so this request is refused.`,
+    );
+  }
+  if (action === "write" && access.archivedAt !== null) {
+    // Decided here rather than per-route because it is a property of the workspace, not of the operation: a
+    // route that forgot it would let an archived board keep collecting deals, and a reported pipeline total
+    // would move in a screen nobody has open. Reads are untouched on purpose — archiving is not deleting, and
+    // the history a user archived a workspace to keep is still theirs to look at.
+    throw new ConflictException(
+      "This workspace is archived, so it takes no further writes. Reading what is already there still works.",
     );
   }
   return {

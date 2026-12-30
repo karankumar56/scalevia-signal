@@ -11,7 +11,11 @@ import type { GrantedWorkspace } from "../auth/workspace";
 import type { Principal } from "../auth/principal";
 
 /**
- * The only place in `apps/api` that opens a tenant session.
+ * The leads half of the tenant session.
+ *
+ * This file and `campaigns/campaigns.service.ts` are the only two in `apps/api` that call `withTenantSession`,
+ * which is what makes the claim in `docs/architecture.md` checkable: one grep, two hits, and every tenant-scoped
+ * statement in the product has to pass through one of them.
  *
  * Kept as functions rather than an injectable class: there is no state to hold, and a module with exactly two
  * exports is a smaller surface to grep for `withTenantSession` than a service whose methods can be added to

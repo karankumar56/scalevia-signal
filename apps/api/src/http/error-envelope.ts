@@ -1,5 +1,5 @@
 import { AuthError } from "@scalevia/auth";
-import { DatabaseConstraintError, TenantScopeError } from "@scalevia/database";
+import { CampaignNotApprovableError, DatabaseConstraintError, TenantScopeError } from "@scalevia/database";
 
 export type ErrorCode =
   | "bad_request"
@@ -201,6 +201,21 @@ export const toErrorEnvelope = (error: unknown, requestId: string): { status: nu
       "This change breaks a rule the record has to satisfy. The details name the field and the rule.",
       requestId,
       [{ path: error.field ?? "$", issue: error.reason }],
+    );
+  }
+
+  // The campaign repository's compare-and-set refusal. It has no status of its own — it is a plain `Error`, so
+  // without this branch it falls through to a 500: the client is told the request is retryable, the operator is
+  // paged for what is a normal double-click, and the actual reason ("somebody approved it first") never surfaces.
+  // 409 says the request is fine and the resource state is not, and the fixed message is the whole sentence the
+  // user needs: re-read the campaign, then decide again.
+  if (error instanceof CampaignNotApprovableError) {
+    return envelope(
+      409,
+      "conflict",
+      "This campaign is no longer waiting for approval, so nothing was changed. Read it again before deciding.",
+      requestId,
+      [{ path: "version", issue: "not_approvable" }],
     );
   }
 

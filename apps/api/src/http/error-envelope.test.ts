@@ -1,6 +1,6 @@
 import { AuthError, type AuthFailureCode } from "@scalevia/auth";
 import { randomUUID } from "node:crypto";
-import { classifyDatabaseError, TenantScopeError } from "@scalevia/database";
+import { classifyDatabaseError, CampaignNotApprovableError, TenantScopeError } from "@scalevia/database";
 import {
   BadRequestException,
   ForbiddenException,
@@ -107,6 +107,28 @@ describe("error envelope", () => {
     expect(status).toBe(409);
     expect(body.error.details?.[0]?.path).toBe("$");
     expect(body.error.details?.[0]?.issue).toBeTruthy();
+  });
+
+  // The repository's compare-and-set throw is a plain `Error` with no status, which is exactly what the last
+  // branch of `toErrorEnvelope` turns into a 500 with `retryable: true`. That is wrong twice over: a second
+  // approval of the same campaign is the caller's collision, not the server's failure, and telling the client
+  // to retry is how one double-click becomes a loop. Asserted against the real error class rather than a
+  // stand-in, because the mapping depends on `instanceof` reaching the same class the repository threw.
+  it("turns an approval that arrived too late into a 409 rather than a retryable 500", () => {
+    const { status, body } = toErrorEnvelope(
+      new CampaignNotApprovableError(
+        "that plan version is not awaiting approval; re-read the campaign before approving",
+      ),
+      REQUEST_ID,
+    );
+    expect(status).toBe(409);
+    expect(body.error.code).toBe("conflict");
+    expect(body.error.retryable).toBe(false);
+    expect(body.error.details).toEqual([{ path: "version", issue: "not_approvable" }]);
+    // The repository's text is advice for an operator, and it names a column. The response says the same
+    // thing in words a user acts on.
+    expect(body.error.message).not.toContain("plan version");
+    expect(bodyText(new CampaignNotApprovableError("internal schema wording"))).not.toContain("internal schema");
   });
 
   // AuthError carries its own status, so the generic status-carrying path below would already produce the

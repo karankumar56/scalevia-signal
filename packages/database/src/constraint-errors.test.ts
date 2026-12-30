@@ -55,6 +55,9 @@ describe("named constraints", () => {
     ["23503", "business_contact_entity_fk", "company_missing", "entityId"],
     ["23503", "business_entity_parent_fk", "parent_company_missing", "parentId"],
     ["23503", "business_entity_scope_fk", "tenant_scope_mismatch", undefined],
+    ["23514", "audit_event_action_not_blank", "audit_action_blank", "action"],
+    ["23503", "audit_event_scope_fk", "tenant_scope_mismatch", undefined],
+    ["23503", "audit_event_actor_user_id_app_user_id_fk", "audit_actor_missing", "actorUserId"],
   ] as const)("%s / %s becomes %s", (code, constraint, reason, field) => {
     const problem = classified({ code, constraint });
     expect(problem.reason).toBe(reason satisfies ConstraintReason);
@@ -181,7 +184,12 @@ describe("the constraint tables themselves", () => {
   });
 
   it("covers the tenant-scope keys, because a misfiled row is the failure that matters most", () => {
-    for (const name of ["business_entity_scope_fk", "business_contact_scope_fk", "evidence_record_scope_fk"]) {
+    for (const name of [
+      "business_entity_scope_fk",
+      "business_contact_scope_fk",
+      "evidence_record_scope_fk",
+      "audit_event_scope_fk",
+    ]) {
       expect(KNOWN_CONSTRAINT_NAMES).toContain(name);
     }
   });

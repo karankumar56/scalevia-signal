@@ -142,6 +142,9 @@ export type ConstraintReason =
   | "pipeline_missing"
   | "stage_missing"
   | "deal_author_missing"
+  // The audit trail: an entry has to name what happened and who did it.
+  | "audit_action_blank"
+  | "audit_actor_missing"
   /** A value longer than its column allows; the field names which one. */
   | "value_too_long"
   /**
@@ -313,6 +316,11 @@ const CHECK_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
   crm_deal_won_after_creation: { reason: "deal_closed_before_created", field: "at" },
   crm_deal_lost_after_creation: { reason: "deal_closed_before_created", field: "at" },
   crm_deal_reason_needs_outcome: { reason: "deal_reason_without_outcome", field: "lossReason" },
+
+  // The audit trail. One check on purpose: `action` is the only column whose emptiness would make the row
+  // useless, because a reader searching an audit log searches by what happened. A blank target id is legal —
+  // a workspace-wide action has no row to point at.
+  audit_event_action_not_blank: { reason: "audit_action_blank", field: "action" },
 };
 
 const UNIQUE_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
@@ -388,6 +396,12 @@ const FOREIGN_KEY_CONSTRAINTS: Readonly<Record<string, ConstraintProblem>> = {
   // is the same fault as a column that was never there.
   crm_deal_stage_fk: { reason: "stage_missing", field: "stageId" },
   crm_deal_opened_by_user_fk: { reason: "deal_author_missing", field: "openedByUserId" },
+
+  // Audit. The scope key is unreachable through a tenant session — the insert policy refuses another
+  // workspace first — but a retention job writes as the owner role, where it is the only thing standing
+  // between a misfiled audit row and a trail that silently describes the wrong customer.
+  audit_event_scope_fk: { reason: "tenant_scope_mismatch" },
+  audit_event_actor_user_id_app_user_id_fk: { reason: "audit_actor_missing", field: "actorUserId" },
 };
 
 const problemFor = (code: string, constraint: string): ConstraintProblem | undefined => {

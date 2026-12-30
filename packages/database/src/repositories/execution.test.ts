@@ -30,6 +30,7 @@ import {
   findPlanVersion,
   finishJob,
   listCampaigns,
+  listPlanVersions,
   listQueryRuns,
   recordPlanVersion,
   recordQueryRun,
@@ -443,22 +444,44 @@ describe.skipIf(!enabled)("campaigns, plans and jobs on the real database", { ti
       }, "shortfall_unexplained", "shortfallReason");
     });
 
-    it("lists by status and hides another tenant's campaigns entirely", async () => {
+    it("lists by status, lists every status when not told one, and hides another tenant entirely", async () => {
       const draft = await withTenantSession(handle, scopeT(), (session) =>
         newCampaign(session, `Listed Draft ${runId}`),
       );
-      const drafts = await withTenantSession(handle, scopeT(), (session) => listCampaigns(session, "draft"));
+      const approved = await withTenantSession(handle, scopeT(), async (session) =>
+        (await approvedCampaign(session, `Listed Approved ${runId}`)).campaign,
+      );
+
+      const drafts = await withTenantSession(handle, scopeT(), (session) =>
+        listCampaigns(session, { status: "draft" }),
+      );
       expect(drafts.map((row) => row.id)).toContain(draft.id);
+      expect(drafts.map((row) => row.id)).not.toContain(approved.id);
       expect(drafts.length).toBeLessThanOrEqual(100);
+
+      // The unfiltered shape is what the campaigns screen actually asks for, so it has to prove it is not
+      // quietly the same query with the filter ignored: both statuses created above must appear.
+      const everything = await withTenantSession(handle, scopeT(), (session) => listCampaigns(session));
+      const ids = everything.map((row) => row.id);
+      expect(ids).toContain(draft.id);
+      expect(ids).toContain(approved.id);
+      expect(new Set(everything.map((row) => row.status)).size).toBeGreaterThan(1);
+      // Newest first, so a mixed listing cannot depend on how the status enum happens to sort.
+      const stamps = everything.map((row) => row.createdAt.getTime());
+      expect(stamps).toEqual([...stamps].sort((left, right) => right - left));
 
       const fromOtherTenant = await withTenantSession(handle, scopeU(), (session) =>
         findCampaign(session, draft.id),
       );
       expect(fromOtherTenant).toBeUndefined();
       const otherList = await withTenantSession(handle, scopeU(), (session) =>
-        listCampaigns(session, "draft"),
+        listCampaigns(session, { status: "draft" }),
       );
       expect(otherList.map((row) => row.id)).not.toContain(draft.id);
+      const otherEverything = await withTenantSession(handle, scopeU(), (session) => listCampaigns(session));
+      const otherIds = otherEverything.map((row) => row.id);
+      expect(otherIds).not.toContain(draft.id);
+      expect(otherIds).not.toContain(approved.id);
     });
   });
 
@@ -622,6 +645,33 @@ describe.skipIf(!enabled)("campaigns, plans and jobs on the real database", { ti
         findPlanVersion(session, campaign.id, 9),
       );
       expect(missing).toBeUndefined();
+    });
+
+    // The approval route asks a caller for a version number, so the numbers have to be listable — otherwise the
+    // only way to approve is to guess, and a guessed version that exists approves a plan nobody was shown.
+    it("lists a campaign's plans newest version first, and no others", async () => {
+      const campaign = await withTenantSession(handle, scopeT(), async (session) => {
+        const opened = await newCampaign(session, `Plan Listing ${runId}`);
+        for (const version of [1, 2, 3]) {
+          createdPlans.push((await recordPlanVersion(session, planFixture(opened.id, version))).id);
+        }
+        return opened;
+      });
+      const other = await withTenantSession(handle, scopeT(), (session) =>
+        newCampaign(session, `Unplanned Campaign ${runId}`),
+      );
+
+      const listed = await withTenantSession(handle, scopeT(), (session) => listPlanVersions(session, campaign.id));
+      expect(listed.map((plan) => plan.version)).toEqual([3, 2, 1]);
+      expect(listed.map((plan) => plan.campaignId)).toEqual([campaign.id, campaign.id, campaign.id]);
+
+      expect(await withTenantSession(handle, scopeT(), (session) => listPlanVersions(session, other.id))).toEqual([]);
+
+      // A session in another tenant cannot see the plans even knowing the campaign id, which is the same answer
+      // the single read gives: absent, not refused.
+      expect(await withTenantSession(handle, scopeU(), (session) => listPlanVersions(session, campaign.id))).toEqual(
+        [],
+      );
     });
   });
 

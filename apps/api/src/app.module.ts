@@ -9,6 +9,7 @@ import { AuthController } from "./auth/auth.controller";
 import { SessionGuard } from "./auth/session.guard";
 import { WorkspaceGuard } from "./auth/workspace";
 import { LeadsController } from "./leads/leads.controller";
+import { CampaignsController } from "./campaigns/campaigns.controller";
 import { HealthController } from "./health/health.controller";
 import type { ReadinessProbe } from "./health/readiness";
 
@@ -32,7 +33,7 @@ export class AppModule {
   static forRoot(options: AppModuleOptions): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, AuthController, LeadsController],
+      controllers: [HealthController, AuthController, LeadsController, CampaignsController],
       providers: [
         { provide: APP_CONFIG, useValue: options.config },
         { provide: READINESS_PROBES, useValue: options.probes },
